@@ -26,6 +26,17 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("raygui", raylib_dep.module("raygui"));
     exe.root_module.linkLibrary(raylib_dep.artifact("raylib"));
 
+    if (target.result.os.tag == .macos) {
+        // raylib does not pass its framework path on, and cross-compiling needs it to link.
+        if (raylib_dep.builder.dependency("raylib", .{}).builder.lazyDependency("xcode_frameworks", .{})) |sdk| {
+            exe.root_module.addSystemFrameworkPath(sdk.path("Frameworks"));
+            exe.root_module.addLibraryPath(sdk.path("lib"));
+        }
+    }
+
+    // Without this, Windows opens a console window next to the game.
+    if (target.result.os.tag == .windows and optimize != .debug) exe.subsystem = .windows;
+
     b.installArtifact(exe);
 
     const run_step = b.step("run", "Run the app");

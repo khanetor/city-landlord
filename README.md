@@ -3,10 +3,24 @@
 A Monopoly game for 2 to 6 people or computer players on one machine, with 15 city boards. Written in Zig 0.17 with
 [raylib-zig](https://github.com/raylib-zig/raylib-zig).
 
+## Download
+
+Get the file for your computer from the [latest release](https://github.com/khanetor/monopoly/releases/latest), unpack
+it and run `monopoly`. macOS needs version 15 or newer.
+
+The game is not signed, so the first launch is blocked. On macOS, allow it under System Settings > Privacy & Security >
+Open Anyway. On Windows, choose More info > Run anyway.
+
+## Build
+
 ```
 zig build run
 zig build test
 ```
+
+To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`.
+
+## Play
 
 Pick a city and players, then play with the mouse. Space rolls the dice and ends the turn. Click a property on the
 board to build, sell or mortgage it.
