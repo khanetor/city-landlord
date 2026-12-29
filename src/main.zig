@@ -5,6 +5,8 @@ const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
 const board_view = @import("board_view.zig");
+const jev = @import("jev.zig");
+const bot_ai = @import("bot_ai.zig");
 
 const Game = rules.Game;
 const squares = rules.board.squares;
@@ -25,6 +27,8 @@ const App = struct {
     theme: usize = 0,
     count: usize = 2,
     bots: [max_players]bool = .{ false, true, true, true, true, true },
+    /// Use the Systemone model for computer players instead of rule-based heuristics.
+    ai_opponents: bool = false,
     /// Typed names, zero-terminated. The running game points into these.
     names: [max_players][16:0]u8 = @splat(@splat(0)),
     avatars: [max_players]art.Icon = .{ .top_hat, .race_car, .dog, .ship, .cat, .boot },
@@ -37,6 +41,8 @@ const App = struct {
     /// Where each token is drawn while it walks to its real square.
     shown: [max_players]u8 = @splat(0),
     timer: f32 = 0,
+    jev_client: ?jev.Client = null,
+    allocator: std.mem.Allocator = undefined,
 
     fn name(app: *const App, seat: usize) []const u8 {
         const typed = std.mem.trim(u8, std.mem.sliceTo(&app.names[seat], 0), " ");
@@ -74,6 +80,10 @@ pub fn main(init: std.process.Init) !void {
     defer art.deinit();
 
     var app: App = .{};
+    app.allocator = init.gpa;
+    app.jev_client = jev.Client.init(init.gpa, init.io, .{});
+    defer if (app.jev_client) |*c| c.deinit();
+
     while (!rl.windowShouldClose()) {
         try art.useTheme(&themes[app.theme]);
         rl.beginDrawing();
@@ -117,6 +127,13 @@ fn setup(app: *App, seed: u64) void {
     }
     text("Click a piece to change it. All players take turns on this computer.", .{}, 200, 388, 18, ink);
     for (0..app.count) |i| drawSeat(app, i, @floatFromInt(200 + (i % 2) * 455), @floatFromInt(425 + (i / 2) * 72));
+
+    if (button(true, 200, 640, 280, "{s}", .{if (app.ai_opponents) "AI: Systemone model" else "AI: simple rules"})) {
+        app.ai_opponents = !app.ai_opponents;
+    }
+    if (app.ai_opponents) {
+        text("Model: {s}  Endpoint: {s}", .{ jev.default_model, jev.default_endpoint }, 500, 648, 14, ink);
+    }
 
     if (button(true, 540, 690, 200, "Start game", .{})) app.start(seed);
 }
@@ -214,7 +231,11 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     const bot = g.me().bot;
     if (bot and !walking and app.timer > 0.7) {
         app.timer = 0;
-        g.botStep();
+        if (app.ai_opponents and app.jev_client != null) {
+            bot_ai.step(g, &app.jev_client.?, app.allocator);
+        } else {
+            g.botStep();
+        }
         return;
     }
     const can_act = !bot and !walking;
