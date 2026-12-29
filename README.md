@@ -22,20 +22,32 @@ To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.
 
 ## Play
 
-Pick a city and players, then play with the mouse. Space rolls the dice and ends the turn. Click a property on the
-board to build, sell or mortgage it.
+Pick a city and the number of players. For each player, type a name, click the piece to change it, and choose Human or
+Computer. Everyone takes turns on the same computer.
+
+Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
 
 - `src/game.zig`: rules and computer players, with no drawing code
 - `src/board.zig`: prices, rents and cards
-- `src/themes.zig`: city names and colours; add a city by adding an entry
-- `src/main.zig`: the raylib interface
+- `src/themes.zig`: cities and country styles
+- `src/main.zig`: the start screen and the side panel
+- `src/board_view.zig`: the board
+- `src/art.zig`, `src/ui.zig`: pictures, text and buttons
+- `tools/art.py`: builds the pictures in `src/assets`; run it with [uv](https://docs.astral.sh/uv/)
+
+To add a city, add 22 photos to `tools/photos.csv`, run `uv run tools/art.py photos`, and add an entry to
+`src/themes.zig`.
 
 Differences from the official rules: a property nobody buys is not auctioned, and houses are unlimited.
 
-The font is Fira Sans, under the SIL Open Font License (`src/assets/FiraSans-OFL.txt`).
+## Credits
+
+- Street photos: Wikimedia Commons, each under its own free licence, listed in [PHOTO-CREDITS.md](PHOTO-CREDITS.md)
+- Icons and playing pieces: Noto Emoji, Apache License 2.0 (`src/assets/NotoEmoji-LICENSE.txt`)
+- Font: Fira Sans, SIL Open Font License (`src/assets/FiraSans-OFL.txt`)
 
 ## License
 
 Copyright (C) 2026 khanetor <nlhkha@outlook.com>
 
-Licensed under the GNU General Public License v3.0, see `LICENSE`. The font keeps its own license, noted above.
+Licensed under the GNU General Public License v3.0, see `LICENSE`. The font, icons and photos keep their own licenses, noted above.

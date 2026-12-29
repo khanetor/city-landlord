@@ -24,7 +24,9 @@ pub fn build(b: *std.Build) void {
     const raylib_dep = b.dependency("raylib_zig", .{ .target = target, .optimize = optimize });
     exe.root_module.addImport("raylib", raylib_dep.module("raylib"));
     exe.root_module.addImport("raygui", raylib_dep.module("raygui"));
-    exe.root_module.linkLibrary(raylib_dep.artifact("raylib"));
+    const raylib = raylib_dep.artifact("raylib");
+    raylib.root_module.addCMacro("SUPPORT_FILEFORMAT_JPG", "1");
+    exe.root_module.linkLibrary(raylib);
 
     if (target.result.os.tag == .macos) {
         // raylib does not pass its framework path on, and cross-compiling needs it to link.

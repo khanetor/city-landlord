@@ -8,7 +8,7 @@ const squares = board.squares;
 pub const max_players = 6;
 pub const hotel = 5;
 pub const jail_fine = 50;
-const go_salary = 200;
+pub const go_salary = 200;
 
 pub const Seat = struct {
     name: []const u8,
