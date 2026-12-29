@@ -19,3 +19,9 @@ board to build, sell or mortgage it.
 Differences from the official rules: a property nobody buys is not auctioned, and houses are unlimited.
 
 The font is Fira Sans, under the SIL Open Font License (`src/assets/FiraSans-OFL.txt`).
+
+## License
+
+Copyright (C) 2026 khanetor <nlhkha@outlook.com>
+
+Licensed under the GNU General Public License v3.0, see `LICENSE`. The font keeps its own license, noted above.
