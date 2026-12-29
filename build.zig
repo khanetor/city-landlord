@@ -21,6 +21,11 @@ pub fn build(b: *std.Build) void {
         }),
     });
 
+    const raylib_dep = b.dependency("raylib_zig", .{ .target = target, .optimize = optimize });
+    exe.root_module.addImport("raylib", raylib_dep.module("raylib"));
+    exe.root_module.addImport("raygui", raylib_dep.module("raygui"));
+    exe.root_module.linkLibrary(raylib_dep.artifact("raylib"));
+
     b.installArtifact(exe);
 
     const run_step = b.step("run", "Run the app");
