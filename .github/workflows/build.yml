@@ -1,0 +1,49 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # An old Ubuntu on purpose: the Linux build needs at least the glibc version it was built with.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - name: Install Linux libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libgl-dev libx11-dev libxcursor-dev libxi-dev libxinerama-dev libxrandr-dev
+      - name: Test
+        run: zig build test
+      - name: Build
+        run: |
+          # Baseline CPU, otherwise the game only runs on processors like the build machine's.
+          zig build -Doptimize=safe -Dcpu=baseline --prefix out/linux-x86_64
+          zig build -Doptimize=safe -Dtarget=x86_64-windows --prefix out/windows-x86_64
+          zig build -Doptimize=safe -Dtarget=aarch64-macos --prefix out/macos-apple-silicon
+          zig build -Doptimize=safe -Dtarget=x86_64-macos --prefix out/macos-intel
+      - name: Package
+        run: |
+          mkdir dist
+          for dir in out/*; do
+            name=monopoly-$(basename "$dir")
+            mv "$dir/bin" "$name"
+            rm -f "$name"/*.pdb
+            cp LICENSE src/assets/FiraSans-OFL.txt "$name"
+            case $name in
+              *windows*) zip -r "dist/$name.zip" "$name" ;;
+              *) tar -czf "dist/$name.tar.gz" "$name" ;;
+            esac
+          done
+      - name: Release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes
