@@ -2,9 +2,9 @@
 
 const std = @import("std");
 const rl = @import("raylib");
-const monopoly = @import("monopoly");
+const rules = @import("rules");
 const ui = @import("ui.zig");
-const icon_list = monopoly.icons;
+const icon_list = rules.icons;
 
 pub const Icon = icon_list.Icon;
 pub const avatar_count = icon_list.avatar_count;
@@ -17,7 +17,7 @@ const photo_columns = 5;
 
 var icons: rl.Texture2D = undefined;
 var patterns: rl.Image = undefined;
-var themed: ?struct { theme: *const monopoly.Theme, pattern: rl.Texture2D, photos: rl.Texture2D } = null;
+var themed: ?struct { theme: *const rules.Theme, pattern: rl.Texture2D, photos: rl.Texture2D } = null;
 
 pub fn init() !void {
     const sheet = try rl.loadImageFromMemory(".png", @embedFile("assets/icons.png"));
@@ -48,7 +48,7 @@ fn unloadTheme() void {
 }
 
 /// `wallpaper` and `photo` draw the most recently used theme.
-pub fn useTheme(theme: *const monopoly.Theme) !void {
+pub fn useTheme(theme: *const rules.Theme) !void {
     if (themed) |t| if (t.theme == theme) return;
     const x: f32 = @floatFromInt(@as(u32, theme.style.pattern) * pattern_cell);
     const cropped = rl.imageFromImage(patterns, .init(x, 0, pattern_cell, pattern_cell));

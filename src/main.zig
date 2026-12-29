@@ -1,15 +1,15 @@
 const std = @import("std");
 const rl = @import("raylib");
 const rg = @import("raygui");
-const monopoly = @import("monopoly");
+const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
 const board_view = @import("board_view.zig");
 
-const Game = monopoly.Game;
-const squares = monopoly.board.squares;
-const themes = monopoly.themes;
-const max_players = monopoly.max_players;
+const Game = rules.Game;
+const squares = rules.board.squares;
+const themes = rules.themes;
+const max_players = rules.max_players;
 const text = ui.text;
 const button = ui.button;
 const ink = ui.ink;
@@ -32,7 +32,7 @@ const App = struct {
     editing: ?usize = null,
     game: ?Game = null,
     selected: ?u8 = null,
-    trade: ?monopoly.Trade = null,
+    trade: ?rules.Trade = null,
     confirm_quit: bool = false,
     /// Where each token is drawn while it walks to its real square.
     shown: [max_players]u8 = @splat(0),
@@ -44,7 +44,7 @@ const App = struct {
     }
 
     fn start(app: *App, seed: u64) void {
-        var seats: [max_players]monopoly.Seat = undefined;
+        var seats: [max_players]rules.Seat = undefined;
         for (seats[0..app.count], 0..) |*seat, i| seat.* = .{ .name = app.name(i), .bot = app.bots[i] };
         app.game = .init(&themes[app.theme], seats[0..app.count], seed);
         app.shown = @splat(0);
@@ -64,7 +64,7 @@ const App = struct {
 
 pub fn main(init: std.process.Init) !void {
     rl.setConfigFlags(.{ .window_highdpi = true, .msaa_4x_hint = true, .vsync_hint = true });
-    rl.initWindow(width, height, "Monopoly");
+    rl.initWindow(width, height, "City Landlord");
     defer rl.closeWindow();
     rl.setExitKey(.null);
     rl.setTargetFPS(60);
@@ -88,7 +88,7 @@ pub fn main(init: std.process.Init) !void {
     }
 }
 
-fn backdrop(theme: *const monopoly.Theme) void {
+fn backdrop(theme: *const rules.Theme) void {
     rl.clearBackground(rl.getColor(theme.style.field));
     art.wallpaper(.init(0, 0, width, height), 48, rl.fade(rl.getColor(theme.style.ornament), 0.35));
 }
@@ -98,7 +98,7 @@ fn setup(app: *App, seed: u64) void {
     const accent = rl.getColor(theme.accent);
     backdrop(theme);
     rl.drawRectangleRounded(.init(140, 30, 1000, 740), 0.03, 8, rl.getColor(theme.board));
-    ui.textCentered("MONOPOLY", 140, 48, 1000, 64, accent);
+    ui.textCentered("CITY LANDLORD", 140, 48, 1000, 64, accent);
     for ([_]f32{ 230, 330, 950, 1050 }, theme.style.icons) |x, which| art.icon(which, .init(x, 84), 76);
 
     text("City", .{}, 200, 135, 24, ink);
@@ -234,7 +234,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
                     return;
                 }
                 if (g.me().jail_turn > 0) {
-                    if (button(g.canPayFine(), x + half + 10, y, half, "Pay {s}{d} fine", .{ cur, monopoly.jail_fine })) g.payFine();
+                    if (button(g.canPayFine(), x + half + 10, y, half, "Pay {s}{d} fine", .{ cur, rules.jail_fine })) g.payFine();
                     if (button(g.canUseJailCard(), x + half + 10, y + 42, half, "Use jail card", .{})) g.useJailCard();
                 }
             },

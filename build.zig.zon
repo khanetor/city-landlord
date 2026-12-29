@@ -1,7 +1,7 @@
 .{
-    .name = .monopoly,
+    .name = .city_landlord,
     .version = "0.1.0",
-    .fingerprint = 0xb28b190bc6b99377,
+    .fingerprint = 0x719e909e415570e2,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{
         .raylib_zig = .{

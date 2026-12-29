@@ -1,12 +1,12 @@
-# Monopoly
+# City Landlord
 
-A Monopoly game for 2 to 6 people or computer players on one machine, with 15 city boards. Written in Zig 0.17 with
+A property trading board game for 2 to 6 people or computer players on one machine, with 15 city boards. Written in Zig 0.17 with
 [raylib-zig](https://github.com/raylib-zig/raylib-zig).
 
 ## Download
 
 Get the file for your computer from the [latest release](https://github.com/khanetor/monopoly/releases/latest), unpack
-it and run `monopoly`. macOS needs version 15 or newer.
+it and run `city-landlord`. macOS needs version 15 or newer.
 
 The game is not signed, so the first launch is blocked. On macOS, allow it under System Settings > Privacy & Security >
 Open Anyway. On Windows, choose More info > Run anyway.
@@ -38,7 +38,10 @@ Play with the mouse. Space rolls the dice and ends the turn. Click a property on
 To add a city, add 22 photos to `tools/photos.csv`, run `uv run tools/art.py photos`, and add an entry to
 `src/themes.zig`.
 
-Differences from the official rules: a property nobody buys is not auctioned, and houses are unlimited.
+A property nobody buys is not auctioned, and houses are unlimited.
+
+City Landlord is an independent game in the tradition of The Landlord's Game (1904). It is not affiliated with or endorsed
+by Hasbro.
 
 ## Credits
 

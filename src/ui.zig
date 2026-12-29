@@ -3,7 +3,7 @@
 const std = @import("std");
 const rl = @import("raylib");
 const rg = @import("raygui");
-const monopoly = @import("monopoly");
+const rules = @import("rules");
 
 pub const ink: rl.Color = .init(30, 30, 36, 255);
 pub const group_colors = [8]rl.Color{
@@ -12,7 +12,7 @@ pub const group_colors = [8]rl.Color{
     .init(222, 40, 40, 255),  .init(250, 220, 40, 255),
     .init(30, 160, 84, 255),  .init(24, 84, 170, 255),
 };
-pub const player_colors = [monopoly.max_players]rl.Color{
+pub const player_colors = [rules.max_players]rl.Color{
     .init(196, 30, 58, 255),  .init(20, 90, 190, 255),
     .init(20, 130, 70, 255),  .init(190, 100, 0, 255),
     .init(120, 50, 160, 255), .init(60, 60, 60, 255),

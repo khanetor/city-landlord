@@ -8,7 +8,7 @@ const squares = board.squares;
 pub const max_players = 6;
 pub const hotel = 5;
 pub const jail_fine = 50;
-pub const go_salary = 200;
+pub const salary = 200;
 
 pub const Seat = struct {
     name: []const u8,
@@ -75,8 +75,8 @@ pub const Game = struct {
     creditor: ?u8 = null,
     /// A computer player's proposal waiting for a human's answer.
     offer: ?Trade = null,
-    chance: Deck = .{},
-    chest: Deck = .{},
+    surprise: Deck = .{},
+    fund: Deck = .{},
     prng: std.Random.DefaultPrng,
     /// Oldest line first.
     log: [12]Line = @splat(.{}),
@@ -85,8 +85,8 @@ pub const Game = struct {
         assert(seats.len >= 2 and seats.len <= max_players);
         var g: Game = .{ .theme = theme, .count = @intCast(seats.len), .prng = .init(seed) };
         for (seats, 0..) |seat, i| g.players[i] = .{ .name = seat.name, .bot = seat.bot };
-        g.prng.random().shuffle(u8, &g.chance.order);
-        g.prng.random().shuffle(u8, &g.chest.order);
+        g.prng.random().shuffle(u8, &g.surprise.order);
+        g.prng.random().shuffle(u8, &g.fund.order);
         g.say("Welcome to {s}!", .{theme.name});
         return g;
     }
@@ -98,15 +98,15 @@ pub const Game = struct {
     pub fn squareName(g: *const Game, sq: u8) []const u8 {
         const s = squares[sq];
         return switch (s.kind) {
-            .go => "GO",
+            .start => "Start",
             .street => g.theme.streets[s.index],
             .station => g.theme.stations[s.index],
             .utility => g.theme.utilities[s.index],
             .tax => if (sq == 4) "Income Tax" else "Luxury Tax",
-            .chance => "Chance",
-            .chest => "Community Chest",
+            .surprise => "Surprise",
+            .fund => "City Fund",
             .jail => "Jail",
-            .parking => "Free Parking",
+            .park => "City Park",
             .go_to_jail => "Go To Jail",
         };
     }
@@ -167,8 +167,8 @@ pub const Game = struct {
     fn moveTo(g: *Game, sq: u8) void {
         const p = g.me();
         if (sq < p.pos) {
-            p.cash += go_salary;
-            g.say("{s} passes GO and collects {s}{d}", .{ g.me().name, g.theme.currency, go_salary });
+            p.cash += salary;
+            g.say("{s} passes Start and collects {s}{d}", .{ g.me().name, g.theme.currency, salary });
         }
         p.pos = sq;
     }
@@ -212,10 +212,10 @@ pub const Game = struct {
                 g.pay(s.price, null);
                 g.say("{s} pays {s}{d} tax", .{ g.me().name, g.theme.currency, s.price });
             },
-            .chance => return g.apply("Chance", g.chance.draw(&board.chance)),
-            .chest => return g.apply("Community Chest", g.chest.draw(&board.chest)),
+            .surprise => return g.apply("Surprise", g.surprise.draw(&board.surprise)),
+            .fund => return g.apply("City Fund", g.fund.draw(&board.fund)),
             .go_to_jail => return g.goToJail(),
-            .go, .jail, .parking => {},
+            .start, .jail, .park => {},
         }
         g.settle();
     }
@@ -640,7 +640,7 @@ test "third failed jail roll costs the fine and moves" {
     try expectEqual(0, g.players[0].jail_turn);
 }
 
-test "passing GO pays the salary" {
+test "passing Start pays the salary" {
     var g = testGame();
     g.players[0].pos = 35;
     g.play(2, 3);

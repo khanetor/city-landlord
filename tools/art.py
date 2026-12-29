@@ -17,9 +17,9 @@ AVATARS = {
     "boot": "1f97e", "penguin": "1f427", "duck": "1f986", "t_rex": "1f996",
 }
 ICONS = {
-    "police": "1f46e", "car": "1f697", "prisoner": "1f61f", "ring": "1f48d", "money_bag": "1f4b0",
+    "key": "1f511", "lock": "1f512", "siren": "1f6a8", "tree": "1f333", "gift": "1f381", "city_hall": "1f3db", "ring": "1f48d", "money_bag": "1f4b0",
     "bulb": "1f4a1", "tap": "1f6b0", "train": "1f682", "metro": "1f687", "bus": "1f68c", "plane": "2708",
-    "ferry": "26f4", "chest": "1fa8e", "robot": "1f916",
+    "ferry": "26f4", "robot": "1f916",
     "lotus": "1fab7", "scooter": "1f6f5", "noodles": "1f35c", "buffalo": "1f403",
     "sauna": "1f9d6", "moose": "1face", "evergreen": "1f332", "blueberries": "1fad0",
     "liberty": "1f5fd", "eagle": "1f985", "coffee": "2615", "whale": "1f40b",
@@ -37,7 +37,7 @@ ICONS = {
 
 
 def fetch(url):
-    agent = {"User-Agent": "monopoly-game-assets/0.1 (https://github.com/khanetor/monopoly)"}
+    agent = {"User-Agent": "city-landlord-assets/0.1 (https://github.com/khanetor/monopoly)"}
     for attempt in range(8):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers=agent), timeout=60).read()

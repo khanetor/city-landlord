@@ -33,7 +33,7 @@ jobs:
         run: |
           mkdir dist
           for dir in out/*; do
-            name=monopoly-$(basename "$dir")
+            name=city-landlord-$(basename "$dir")
             mv "$dir/bin" "$name"
             rm -f "$name"/*.pdb
             cp LICENSE src/assets/FiraSans-OFL.txt "$name"

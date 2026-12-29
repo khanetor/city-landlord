@@ -2,12 +2,12 @@
 
 const std = @import("std");
 const rl = @import("raylib");
-const monopoly = @import("monopoly");
+const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
 
-const Game = monopoly.Game;
-const squares = monopoly.board.squares;
+const Game = rules.Game;
+const squares = rules.board.squares;
 const ink = ui.ink;
 
 pub const margin = 10;
@@ -16,8 +16,7 @@ const corner = 102;
 const tile = 64;
 const bar_width = 14;
 const plate: rl.Color = .init(255, 255, 255, 215);
-const jail_orange: rl.Color = .init(240, 138, 36, 255);
-const signal_red: rl.Color = .init(210, 30, 40, 255);
+const hotel_red: rl.Color = .init(210, 30, 40, 255);
 
 pub const View = struct {
     avatars: []const art.Icon,
@@ -88,10 +87,14 @@ fn drawSquare(g: *const Game, sq: u8, r: rl.Rectangle) void {
     const s = squares[sq];
     rl.drawRectangleRec(r, rl.getColor(g.theme.board));
     switch (s.kind) {
-        .go => return drawGo(g, r),
-        .jail => return drawJail(r),
-        .parking => return drawCorner(r, "FREE", .car, "PARKING"),
-        .go_to_jail => return drawCorner(r, "GO TO", .police, "JAIL"),
+        .start => {
+            var buf: [24]u8 = undefined;
+            const bonus = std.fmt.bufPrint(&buf, "+{s}{d}", .{ g.theme.currency, rules.salary }) catch unreachable;
+            return drawCorner(g, r, "START", .key, bonus);
+        },
+        .jail => return drawJail(g, r),
+        .park => return drawCorner(g, r, "CITY", .tree, "PARK"),
+        .go_to_jail => return drawCorner(g, r, "GO TO", .siren, "JAIL"),
         else => {},
     }
 
@@ -106,16 +109,9 @@ fn drawSquare(g: *const Game, sq: u8, r: rl.Rectangle) void {
         .station => art.icon(stationIcon(g.squareName(sq)), center, icon_size),
         .utility => art.icon(if (s.index == 0) .bulb else .tap, center, icon_size),
         .tax => art.icon(if (sq == 4) .money_bag else .ring, center, icon_size),
-        .chest => art.icon(.chest, .init(center.x, center.y + 8), 44),
-        .chance => {
-            const color = switch (sq) {
-                7 => signal_red,
-                22 => ui.group_colors[7],
-                else => jail_orange,
-            };
-            ui.textCentered("?", c.x, c.y + c.height / 2 - 16, c.width, 48, color);
-        },
-        .go, .jail, .parking, .go_to_jail => unreachable,
+        .fund => art.icon(.city_hall, center, icon_size),
+        .surprise => art.icon(.gift, center, icon_size),
+        .start, .jail, .park, .go_to_jail => unreachable,
     }
     if (s.kind != .street and c.width > c.height) {
         // A second line would run into the icon.
@@ -142,12 +138,12 @@ fn drawBar(bar: rl.Rectangle, group: u8, houses: u8) void {
     rl.drawRectangleRec(bar, ui.group_colors[group]);
     rl.drawRectangleLinesEx(bar, 1, ink);
     const upright = bar.height > bar.width;
-    if (houses == monopoly.hotel) {
+    if (houses == rules.hotel) {
         const r: rl.Rectangle = if (upright)
             .init(bar.x + 2, bar.y + bar.height / 2 - 14, 10, 28)
         else
             .init(bar.x + bar.width / 2 - 14, bar.y + 2, 28, 10);
-        rl.drawRectangleRec(r, signal_red);
+        rl.drawRectangleRec(r, hotel_red);
         rl.drawRectangleLinesEx(r, 1, .white);
     } else for (0..houses) |h| {
         const along = 5 + @as(f32, @floatFromInt(h)) * 14;
@@ -166,45 +162,40 @@ fn stationIcon(name: []const u8) art.Icon {
     return .train;
 }
 
-fn drawCorner(r: rl.Rectangle, above: []const u8, which: art.Icon, below: []const u8) void {
-    ui.textCentered(above, r.x, r.y + 5, r.width, 19, ink);
-    art.icon(which, .init(r.x + r.width / 2, r.y + r.height / 2), 58);
-    ui.textCentered(below, r.x, r.y + r.height - 23, r.width, 19, ink);
+/// Corners carry the country's colours and pattern, like the middle of the board.
+fn drawCornerBase(g: *const Game, r: rl.Rectangle) void {
+    rl.drawRectangleRec(r, rl.getColor(g.theme.style.field));
+    art.wallpaper(r, 34, rl.fade(rl.getColor(g.theme.style.ornament), 0.15));
 }
 
-fn drawGo(g: *const Game, r: rl.Rectangle) void {
-    var buf: [32]u8 = undefined;
-    const collect = std.fmt.bufPrint(&buf, "COLLECT {s}{d}", .{ g.theme.currency, monopoly.go_salary }) catch unreachable;
-    ui.textCentered(collect, r.x + 4, r.y + 5, r.width - 8, 12, ink);
-    ui.textCentered("AS YOU PASS", r.x + 4, r.y + 18, r.width - 8, 12, ink);
-    ui.textCentered("GO", r.x, r.y + 26, r.width, 52, signal_red);
-    const y = r.y + 86;
-    rl.drawTriangle(.init(r.x + 8, y), .init(r.x + 32, y + 12), .init(r.x + 32, y - 12), signal_red);
-    rl.drawRectangleRec(.init(r.x + 31, y - 5, 62, 10), signal_red);
+fn drawCorner(g: *const Game, r: rl.Rectangle, above: []const u8, which: art.Icon, below: []const u8) void {
+    const ornament = rl.getColor(g.theme.style.ornament);
+    const center: rl.Vector2 = .init(r.x + r.width / 2, r.y + r.height / 2);
+    drawCornerBase(g, r);
+    rl.drawCircleV(center, 29, ornament);
+    rl.drawCircleV(center, 27, rl.getColor(g.theme.board));
+    art.icon(which, center, 38);
+    ui.textCentered(above, r.x + 4, r.y + 3, r.width - 8, 18, ornament);
+    ui.textCentered(below, r.x + 4, r.y + r.height - 21, r.width - 8, 18, ornament);
 }
 
 /// Prisoners sit in the cell; visitors stand on the strip around it.
 const cell_offset = 30;
 
-fn drawJail(r: rl.Rectangle) void {
+fn drawJail(g: *const Game, r: rl.Rectangle) void {
+    const ornament = rl.getColor(g.theme.style.ornament);
     const cell: rl.Rectangle = .init(r.x + cell_offset, r.y, r.width - cell_offset, r.height - cell_offset);
-    rl.drawRectangleRec(cell, jail_orange);
-    art.icon(.prisoner, .init(cell.x + cell.width / 2, cell.y + 32), 46);
-    for (0..5) |i| {
-        const x = cell.x + 8 + @as(f32, @floatFromInt(i)) * 13;
-        rl.drawRectangleRec(.init(x, cell.y + 4, 4, 54), .init(50, 50, 58, 255));
-    }
-    rl.drawRectangleRec(.init(cell.x + 4, cell.y + 3, cell.width - 8, 4), .init(50, 50, 58, 255));
-    rl.drawRectangleRec(.init(cell.x + 4, cell.y + 55, cell.width - 8, 4), .init(50, 50, 58, 255));
-    ui.textCentered("IN JAIL", cell.x, cell.y + 58, cell.width, 14, ink);
-    rl.drawRectangleLinesEx(cell, 1, ink);
-    ui.textRotated("JUST", .{}, r.x + 7, r.y + 58, 17, -90, ink);
-    ui.textCentered("VISITING", r.x + 10, r.y + r.height - 23, r.width - 10, 17, ink);
+    drawCornerBase(g, r);
+    rl.drawRectangleRec(cell, rl.getColor(g.theme.board));
+    rl.drawRectangleLinesEx(cell, 3, ornament);
+    art.icon(.lock, .init(cell.x + cell.width / 2, cell.y + 31), 42);
+    ui.textCentered("IN JAIL", cell.x, cell.y + 54, cell.width, 14, ink);
+    ui.textCentered("VISITORS", r.x + 4, r.y + r.height - 24, r.width - 8, 18, ornament);
 }
 
 fn drawTokens(g: *const Game, view: View, sq: u8) void {
     const r = squareRect(sq);
-    if (sq == monopoly.board.jail) {
+    if (sq == rules.board.jail) {
         drawTokenGroup(g, view, sq, true, .init(r.x + cell_offset, r.y + 4, r.width - cell_offset, 54));
         drawTokenGroup(g, view, sq, false, .init(r.x, r.y + r.height - cell_offset, r.width, cell_offset));
     } else if (sq % 10 == 0) {
@@ -219,7 +210,7 @@ fn drawTokens(g: *const Game, view: View, sq: u8) void {
 
 /// Lays out everyone standing in one area as large as the space allows.
 fn drawTokenGroup(g: *const Game, view: View, sq: u8, jailed: bool, area: rl.Rectangle) void {
-    var here: [monopoly.max_players]usize = undefined;
+    var here: [rules.max_players]usize = undefined;
     var n: usize = 0;
     for (g.players[0..g.count], view.shown[0..g.count], 0..) |p, shown, i| {
         if (p.bankrupt or shown != sq or (p.jail_turn > 0 and p.pos == sq) != jailed) continue;
@@ -266,10 +257,8 @@ fn drawMiddle(g: *const Game) void {
     rl.drawRectangleLinesEx(.init(x + frame, y + frame, w - 2 * frame, w - 2 * frame), 2, ornament);
 
     ui.textCentered(g.theme.name, x + 40, y + 34, w - 80, 54, ornament);
-    drawDeck(x + 54, y + 108, jail_orange, "CHANCE");
-    drawDeck(x + w - 54 - 120, y + 108, .init(120, 190, 230, 255), "COMMUNITY CHEST");
-    ui.textCentered("?", x + 54, y + 107, 120, 52, .white);
-    art.icon(.chest, .init(x + w - 54 - 60, y + 136), 50);
+    drawDeck(x + 54, y + 108, .init(196, 170, 232, 255), .gift, "SURPRISE");
+    drawDeck(x + w - 54 - 120, y + 108, .init(150, 214, 190, 255), .city_hall, "CITY FUND");
     for (g.dice, 0..) |value, i| drawDie(value, x + w / 2 - 70 + @as(f32, @floatFromInt(i)) * 75, y + 112);
     for (style.icons, 0..) |which, i| art.icon(which, .init(x + 105 + @as(f32, @floatFromInt(i)) * 122, y + 240), 92);
 
@@ -281,12 +270,13 @@ fn drawMiddle(g: *const Game) void {
     }
 }
 
-fn drawDeck(x: f32, y: f32, color: rl.Color, name: []const u8) void {
+fn drawDeck(x: f32, y: f32, color: rl.Color, which: art.Icon, name: []const u8) void {
     for (0..3) |i| {
         const shift = 6 - @as(f32, @floatFromInt(i)) * 3;
         rl.drawRectangleRounded(.init(x + shift, y + shift, 120, 76), 0.12, 6, ink);
         rl.drawRectangleRounded(.init(x + shift + 1, y + shift + 1, 118, 74), 0.12, 6, color);
     }
+    art.icon(which, .init(x + 60, y + 30), 48);
     ui.textCentered(name, x + 6, y + 57, 108, 14, ink);
 }
 

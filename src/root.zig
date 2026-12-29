@@ -9,7 +9,7 @@ pub const Trade = game.Trade;
 pub const max_players = game.max_players;
 pub const hotel = game.hotel;
 pub const jail_fine = game.jail_fine;
-pub const go_salary = game.go_salary;
+pub const salary = game.salary;
 
 test {
     _ = game;
