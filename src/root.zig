@@ -1,14 +1,14 @@
-const std = @import("std");
-const Io = std.Io;
+pub const board = @import("board.zig");
+pub const themes = @import("themes.zig").all;
+pub const Theme = @import("themes.zig").Theme;
+const game = @import("game.zig");
+pub const Game = game.Game;
+pub const Trade = game.Trade;
+pub const max_players = game.max_players;
+pub const hotel = game.hotel;
+pub const jail_fine = game.jail_fine;
 
-pub fn printAnotherMessage(writer: *Io.Writer) Io.Writer.Error!void {
-    try writer.print("Run `zig build test` to run the tests.\n", .{});
-}
-
-pub fn add(a: i32, b: i32) i32 {
-    return a + b;
-}
-
-test "basic add functionality" {
-    try std.testing.expect(add(3, 7) == 10);
+test {
+    _ = game;
+    _ = @import("themes.zig");
 }

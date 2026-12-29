@@ -1,0 +1,709 @@
+const std = @import("std");
+const assert = std.debug.assert;
+const board = @import("board.zig");
+const Theme = @import("themes.zig").Theme;
+
+const squares = board.squares;
+
+pub const max_players = 6;
+pub const hotel = 5;
+pub const jail_fine = 50;
+const go_salary = 200;
+
+pub const Player = struct {
+    bot: bool = false,
+    cash: i32 = 1500,
+    pos: u8 = 0,
+    /// 0 when free, otherwise which attempt at rolling a double comes next (1-3).
+    jail_turn: u8 = 0,
+    jail_cards: u8 = 0,
+    bankrupt: bool = false,
+};
+
+pub const Lot = struct {
+    owner: ?u8 = null,
+    /// `hotel` means the four houses were replaced by a hotel.
+    houses: u8 = 0,
+    mortgaged: bool = false,
+};
+
+pub const Phase = enum { roll, buy, done, over };
+
+pub const Trade = struct {
+    to: u8,
+    /// Every selected lot changes hands between the current player and `to`.
+    lots: [40]bool = @splat(false),
+    /// Paid by the current player; negative means `to` pays.
+    cash: i32 = 0,
+};
+
+pub const Line = struct {
+    buf: [160]u8 = undefined,
+    len: usize = 0,
+
+    pub fn text(l: *const Line) []const u8 {
+        return l.buf[0..l.len];
+    }
+};
+
+const Deck = struct {
+    order: [16]u8 = std.simd.iota(u8, 16),
+    next: u8 = 0,
+
+    fn draw(d: *Deck, cards: *const [16]board.Card) board.Card {
+        defer d.next = (d.next + 1) % 16;
+        return cards[d.order[d.next]];
+    }
+};
+
+pub const Game = struct {
+    theme: *const Theme,
+    players: [max_players]Player = @splat(.{}),
+    count: u8,
+    current: u8 = 0,
+    phase: Phase = .roll,
+    lots: [40]Lot = @splat(.{}),
+    dice: [2]u8 = .{ 1, 1 },
+    doubles: u8 = 0,
+    /// Who gets the current player's assets if they go bankrupt; null is the bank.
+    creditor: ?u8 = null,
+    /// A computer player's proposal waiting for a human's answer.
+    offer: ?Trade = null,
+    chance: Deck = .{},
+    chest: Deck = .{},
+    prng: std.Random.DefaultPrng,
+    /// Oldest line first.
+    log: [12]Line = @splat(.{}),
+
+    pub fn init(theme: *const Theme, bots: []const bool, seed: u64) Game {
+        assert(bots.len >= 2 and bots.len <= max_players);
+        var g: Game = .{ .theme = theme, .count = @intCast(bots.len), .prng = .init(seed) };
+        for (bots, 0..) |bot, i| g.players[i].bot = bot;
+        g.prng.random().shuffle(u8, &g.chance.order);
+        g.prng.random().shuffle(u8, &g.chest.order);
+        g.say("Welcome to {s}!", .{theme.name});
+        return g;
+    }
+
+    pub fn me(g: *Game) *Player {
+        return &g.players[g.current];
+    }
+
+    pub fn squareName(g: *const Game, sq: u8) []const u8 {
+        const s = squares[sq];
+        return switch (s.kind) {
+            .go => "GO",
+            .street => g.theme.streets[s.index],
+            .station => g.theme.stations[s.index],
+            .utility => g.theme.utilities[s.index],
+            .tax => if (sq == 4) "Income Tax" else "Luxury Tax",
+            .chance => "Chance",
+            .chest => "Community Chest",
+            .jail => "Jail",
+            .parking => "Free Parking",
+            .go_to_jail => "Go To Jail",
+        };
+    }
+
+    fn say(g: *Game, comptime fmt: []const u8, args: anytype) void {
+        std.mem.copyForwards(Line, g.log[0 .. g.log.len - 1], g.log[1..]);
+        const line = &g.log[g.log.len - 1];
+        line.len = (std.fmt.bufPrint(&line.buf, fmt, args) catch unreachable).len;
+    }
+
+    // Turn flow
+
+    pub fn canRoll(g: *Game) bool {
+        return g.phase == .roll and g.me().cash >= 0;
+    }
+
+    pub fn roll(g: *Game) void {
+        const random = g.prng.random();
+        g.play(random.intRangeAtMost(u8, 1, 6), random.intRangeAtMost(u8, 1, 6));
+    }
+
+    fn play(g: *Game, a: u8, b: u8) void {
+        assert(g.canRoll());
+        g.dice = .{ a, b };
+        const p = g.me();
+        const who = g.current + 1;
+        if (p.jail_turn > 0) {
+            g.doubles = 0;
+            if (a == b) {
+                g.say("Player {d} rolls double {d} and leaves jail", .{ who, a });
+            } else if (p.jail_turn < 3) {
+                g.say("Player {d} rolls {d} and {d} and stays in jail", .{ who, a, b });
+                p.jail_turn += 1;
+                g.phase = .done;
+                return;
+            } else {
+                g.say("Player {d} pays {s}{d} to leave jail", .{ who, g.theme.currency, jail_fine });
+                g.pay(jail_fine, null);
+            }
+            p.jail_turn = 0;
+            // Moving on could add a second creditor, so an unpaid fine ends the move here.
+            if (p.cash < 0) {
+                g.phase = .done;
+                return;
+            }
+        } else if (a == b) {
+            g.doubles += 1;
+            if (g.doubles == 3) {
+                g.say("Player {d} rolls a third double", .{who});
+                g.goToJail();
+                return;
+            }
+        } else g.doubles = 0;
+        g.moveTo((p.pos + a + b) % 40);
+        g.say("Player {d} rolls {d} and lands on {s}", .{ who, a + b, g.squareName(p.pos) });
+        g.land(false);
+    }
+
+    fn moveTo(g: *Game, sq: u8) void {
+        const p = g.me();
+        if (sq < p.pos) {
+            p.cash += go_salary;
+            g.say("Player {d} passes GO and collects {s}{d}", .{ g.current + 1, g.theme.currency, go_salary });
+        }
+        p.pos = sq;
+    }
+
+    fn goToJail(g: *Game) void {
+        const p = g.me();
+        p.pos = board.jail;
+        p.jail_turn = 1;
+        g.doubles = 0;
+        g.phase = .done;
+        g.say("Player {d} goes to jail", .{g.current + 1});
+    }
+
+    fn settle(g: *Game) void {
+        g.phase = if (g.doubles > 0) .roll else .done;
+    }
+
+    fn pay(g: *Game, amount: i32, to: ?u8) void {
+        g.me().cash -= amount;
+        if (to) |t| g.players[t].cash += amount;
+        g.creditor = to;
+    }
+
+    /// `boosted` applies the higher rent demanded by "nearest station/utility" cards.
+    fn land(g: *Game, boosted: bool) void {
+        const sq = g.me().pos;
+        const s = squares[sq];
+        switch (s.kind) {
+            .street, .station, .utility => {
+                const owner = g.lots[sq].owner orelse {
+                    g.phase = .buy;
+                    return;
+                };
+                if (owner != g.current and !g.lots[sq].mortgaged) {
+                    const due = g.rent(sq, boosted);
+                    g.pay(due, owner);
+                    g.say("Player {d} pays Player {d} {s}{d} rent", .{ g.current + 1, owner + 1, g.theme.currency, due });
+                }
+            },
+            .tax => {
+                g.pay(s.price, null);
+                g.say("Player {d} pays {s}{d} tax", .{ g.current + 1, g.theme.currency, s.price });
+            },
+            .chance => return g.apply("Chance", g.chance.draw(&board.chance)),
+            .chest => return g.apply("Community Chest", g.chest.draw(&board.chest)),
+            .go_to_jail => return g.goToJail(),
+            .go, .jail, .parking => {},
+        }
+        g.settle();
+    }
+
+    fn apply(g: *Game, deck: []const u8, card: board.Card) void {
+        const cur = g.theme.currency;
+        const p = g.me();
+        switch (card.effect) {
+            .go_to => |sq| {
+                g.say("{s}: Advance to {s}", .{ deck, g.squareName(sq) });
+                g.moveTo(sq);
+                return g.land(false);
+            },
+            .nearest => |kind| {
+                g.say("{s}: {s}", .{ deck, card.text });
+                var sq = p.pos;
+                while (squares[sq].kind != kind) sq = (sq + 1) % 40;
+                g.moveTo(sq);
+                return g.land(true);
+            },
+            .back => |n| {
+                g.say("{s}: {s}", .{ deck, card.text });
+                p.pos -= n;
+                return g.land(false);
+            },
+            .cash => |amount| if (amount >= 0) {
+                g.say("{s}: {s}. Collect {s}{d}", .{ deck, card.text, cur, amount });
+                p.cash += amount;
+            } else {
+                g.say("{s}: {s}. Pay {s}{d}", .{ deck, card.text, cur, -amount });
+                g.pay(-amount, null);
+            },
+            .repairs => |cost| {
+                var due: i32 = 0;
+                for (g.lots) |lot| if (lot.owner == g.current) {
+                    due += if (lot.houses == hotel) cost[1] else cost[0] * lot.houses;
+                };
+                g.say("{s}: {s}. Pay {s}{d}", .{ deck, card.text, cur, due });
+                g.pay(due, null);
+            },
+            .jail => {
+                g.say("{s}: {s}", .{ deck, card.text });
+                return g.goToJail();
+            },
+            .jail_card => {
+                g.say("{s}: {s}", .{ deck, card.text });
+                p.jail_cards += 1;
+            },
+        }
+        g.settle();
+    }
+
+    pub fn canPayFine(g: *Game) bool {
+        return g.phase == .roll and g.me().jail_turn > 0 and g.me().cash >= jail_fine;
+    }
+
+    pub fn payFine(g: *Game) void {
+        assert(g.canPayFine());
+        g.pay(jail_fine, null);
+        g.me().jail_turn = 0;
+        g.say("Player {d} pays {s}{d} to leave jail", .{ g.current + 1, g.theme.currency, jail_fine });
+    }
+
+    pub fn canUseJailCard(g: *Game) bool {
+        return g.phase == .roll and g.me().jail_turn > 0 and g.me().jail_cards > 0;
+    }
+
+    pub fn useJailCard(g: *Game) void {
+        assert(g.canUseJailCard());
+        g.me().jail_cards -= 1;
+        g.me().jail_turn = 0;
+        g.say("Player {d} uses a card to leave jail", .{g.current + 1});
+    }
+
+    pub fn canBuy(g: *Game) bool {
+        return g.phase == .buy and g.me().cash >= squares[g.me().pos].price;
+    }
+
+    pub fn buy(g: *Game) void {
+        assert(g.canBuy());
+        const sq = g.me().pos;
+        g.pay(squares[sq].price, null);
+        g.lots[sq].owner = g.current;
+        g.say("Player {d} buys {s}", .{ g.current + 1, g.squareName(sq) });
+        g.settle();
+    }
+
+    pub fn decline(g: *Game) void {
+        assert(g.phase == .buy);
+        g.settle();
+    }
+
+    pub fn canEndTurn(g: *Game) bool {
+        return g.phase == .done and g.me().cash >= 0;
+    }
+
+    pub fn endTurn(g: *Game) void {
+        assert(g.canEndTurn());
+        g.nextPlayer();
+    }
+
+    fn nextPlayer(g: *Game) void {
+        g.doubles = 0;
+        g.phase = .roll;
+        g.current = (g.current + 1) % g.count;
+        while (g.me().bankrupt) g.current = (g.current + 1) % g.count;
+    }
+
+    /// Only allowed once selling and mortgaging everything would not clear the debt.
+    pub fn canGoBankrupt(g: *Game) bool {
+        if (g.phase == .over) return false;
+        var total = g.me().cash;
+        for (g.lots, squares) |lot, s| if (lot.owner == g.current) {
+            total += @divExact(s.house_cost, 2) * lot.houses;
+            if (!lot.mortgaged) total += @divExact(s.price, 2);
+        };
+        return total < 0;
+    }
+
+    pub fn goBankrupt(g: *Game) void {
+        assert(g.canGoBankrupt());
+        const p = g.me();
+        for (&g.lots, squares) |*lot, s| if (lot.owner == g.current) {
+            p.cash += @divExact(s.house_cost, 2) * lot.houses;
+            lot.houses = 0;
+            if (g.creditor) |c| lot.owner = c else lot.* = .{};
+        };
+        // The creditor was credited in full, so passing on the negative balance leaves what was really there.
+        if (g.creditor) |c| {
+            g.players[c].cash += p.cash;
+            g.players[c].jail_cards += p.jail_cards;
+        }
+        p.* = .{ .bot = p.bot, .cash = 0, .pos = p.pos, .bankrupt = true };
+        g.say("Player {d} is bankrupt", .{g.current + 1});
+        g.nextPlayer();
+
+        var alive: u8 = 0;
+        for (g.players[0..g.count]) |q| alive += @intFromBool(!q.bankrupt);
+        if (alive == 1) {
+            g.phase = .over;
+            g.say("Player {d} wins the game!", .{g.current + 1});
+        }
+    }
+
+    // Property
+
+    fn groupCount(g: *const Game, player: u8, group: u8) u8 {
+        var n: u8 = 0;
+        for (g.lots, squares) |lot, s| n += @intFromBool(s.ownable() and s.group == group and lot.owner == player);
+        return n;
+    }
+
+    fn ownsGroup(g: *const Game, player: u8, group: u8) bool {
+        for (g.lots, squares) |lot, s| {
+            if (s.ownable() and s.group == group and lot.owner != player) return false;
+        }
+        return true;
+    }
+
+    fn groupHasHouses(g: *const Game, group: u8) bool {
+        for (g.lots, squares) |lot, s| {
+            if (s.ownable() and s.group == group and lot.houses > 0) return true;
+        }
+        return false;
+    }
+
+    pub fn rent(g: *const Game, sq: u8, boosted: bool) i32 {
+        const s = squares[sq];
+        const owner = g.lots[sq].owner.?;
+        if (s.kind == .street) {
+            const houses = g.lots[sq].houses;
+            return if (houses == 0 and g.ownsGroup(owner, s.group)) s.rent[0] * 2 else s.rent[houses];
+        }
+        if (s.kind == .utility) {
+            const factor: i32 = if (boosted or g.ownsGroup(owner, s.group)) 10 else 4;
+            return factor * (g.dice[0] + g.dice[1]);
+        }
+        const base: i32 = if (boosted) 50 else 25;
+        return base << @intCast(g.groupCount(owner, s.group) - 1);
+    }
+
+    fn mine(g: *const Game, sq: u8) bool {
+        return g.phase != .over and g.lots[sq].owner == g.current;
+    }
+
+    pub fn canBuild(g: *Game, sq: u8) bool {
+        const s = squares[sq];
+        const lot = g.lots[sq];
+        if (!g.mine(sq) or s.kind != .street or lot.houses == hotel) return false;
+        if (g.me().cash < s.house_cost or !g.ownsGroup(g.current, s.group)) return false;
+        for (g.lots, squares) |other, o| {
+            if (o.kind == .street and o.group == s.group and (other.mortgaged or other.houses < lot.houses)) return false;
+        }
+        return true;
+    }
+
+    pub fn build(g: *Game, sq: u8) void {
+        assert(g.canBuild(sq));
+        g.me().cash -= squares[sq].house_cost;
+        g.lots[sq].houses += 1;
+        const what = if (g.lots[sq].houses == hotel) "hotel" else "house";
+        g.say("Player {d} builds a {s} on {s}", .{ g.current + 1, what, g.squareName(sq) });
+    }
+
+    pub fn canSell(g: *Game, sq: u8) bool {
+        const lot = g.lots[sq];
+        if (!g.mine(sq) or lot.houses == 0) return false;
+        for (g.lots, squares) |other, o| {
+            if (o.kind == .street and o.group == squares[sq].group and other.houses > lot.houses) return false;
+        }
+        return true;
+    }
+
+    pub fn sell(g: *Game, sq: u8) void {
+        assert(g.canSell(sq));
+        g.me().cash += @divExact(squares[sq].house_cost, 2);
+        g.lots[sq].houses -= 1;
+        g.say("Player {d} sells a building on {s}", .{ g.current + 1, g.squareName(sq) });
+    }
+
+    pub fn canMortgage(g: *Game, sq: u8) bool {
+        return g.mine(sq) and !g.lots[sq].mortgaged and !g.groupHasHouses(squares[sq].group);
+    }
+
+    pub fn mortgage(g: *Game, sq: u8) void {
+        assert(g.canMortgage(sq));
+        g.me().cash += @divExact(squares[sq].price, 2);
+        g.lots[sq].mortgaged = true;
+        g.say("Player {d} mortgages {s}", .{ g.current + 1, g.squareName(sq) });
+    }
+
+    /// The mortgage value plus 10% interest.
+    pub fn redeemCost(sq: u8) i32 {
+        return @divTrunc(squares[sq].price * 11, 20);
+    }
+
+    pub fn canRedeem(g: *Game, sq: u8) bool {
+        return g.mine(sq) and g.lots[sq].mortgaged and g.me().cash >= redeemCost(sq);
+    }
+
+    pub fn redeem(g: *Game, sq: u8) void {
+        assert(g.canRedeem(sq));
+        g.me().cash -= redeemCost(sq);
+        g.lots[sq].mortgaged = false;
+        g.say("Player {d} pays off the mortgage on {s}", .{ g.current + 1, g.squareName(sq) });
+    }
+
+    // Trading
+
+    pub fn tradable(g: *const Game, sq: u8, with: u8) bool {
+        const owner = g.lots[sq].owner orelse return false;
+        return (owner == g.current or owner == with) and !g.groupHasHouses(squares[sq].group);
+    }
+
+    pub fn canTrade(g: *Game, t: Trade) bool {
+        if (g.phase == .over or t.to == g.current or t.to >= g.count or g.players[t.to].bankrupt) return false;
+        if (t.cash > 0 and g.me().cash < t.cash) return false;
+        if (t.cash < 0 and g.players[t.to].cash < -t.cash) return false;
+        var any = false;
+        for (t.lots, 0..) |selected, sq| if (selected) {
+            if (!g.tradable(@intCast(sq), t.to)) return false;
+            any = true;
+        };
+        return any;
+    }
+
+    pub fn trade(g: *Game, t: Trade) void {
+        assert(g.canTrade(t));
+        g.me().cash -= t.cash;
+        g.players[t.to].cash += t.cash;
+        for (&g.lots, t.lots) |*lot, selected| {
+            if (selected) lot.owner = if (lot.owner == g.current) t.to else g.current;
+        }
+        g.say("Player {d} and Player {d} make a trade", .{ g.current + 1, t.to + 1 });
+    }
+
+    fn worth(g: *const Game, player: u8) i32 {
+        var total = g.players[player].cash;
+        for (g.lots, squares) |lot, s| if (lot.owner == player) {
+            const value = if (lot.mortgaged) @divExact(s.price, 2) else s.price;
+            total += if (g.ownsGroup(player, s.group)) value * 2 else value;
+            total += s.house_cost * lot.houses;
+        };
+        return total;
+    }
+
+    /// A computer player takes a deal that helps it at least as much as the proposer.
+    pub fn botAccepts(g: *const Game, t: Trade) bool {
+        var after = g.*;
+        after.trade(t);
+        const gain = after.worth(t.to) - g.worth(t.to);
+        return gain >= 0 and gain >= after.worth(g.current) - g.worth(g.current);
+    }
+
+    // Computer players
+
+    /// Looks for a lot in a group the current player is collecting, at the lowest price a computer would accept.
+    fn botOffer(g: *Game) ?Trade {
+        for (g.lots, squares, 0..) |lot, s, sq| {
+            const owner = lot.owner orelse continue;
+            const held = g.groupCount(g.current, s.group);
+            if (owner == g.current or held == 0 or held < g.groupCount(owner, s.group)) continue;
+            var t: Trade = .{ .to = owner };
+            t.lots[sq] = true;
+            while (g.me().cash - t.cash >= 100 and g.canTrade(t)) : (t.cash += 10) {
+                if (g.botAccepts(t)) return t;
+            }
+        }
+        return null;
+    }
+
+    pub fn answerOffer(g: *Game, accept: bool) void {
+        const t = g.offer.?;
+        g.offer = null;
+        if (accept) g.trade(t) else g.say("Player {d} declines the trade", .{t.to + 1});
+    }
+
+    /// Takes one action, so the caller can pace the turn.
+    pub fn botStep(g: *Game) void {
+        assert(g.offer == null);
+        const p = g.me();
+        if (p.cash < 0) {
+            for (0..40) |i| if (g.canSell(@intCast(i))) return g.sell(@intCast(i));
+            for (0..40) |i| if (g.canMortgage(@intCast(i))) return g.mortgage(@intCast(i));
+            return g.goBankrupt();
+        }
+        for (0..40) |i| {
+            const sq: u8 = @intCast(i);
+            if (g.canBuild(sq) and p.cash - squares[sq].house_cost >= 200) return g.build(sq);
+            if (g.canRedeem(sq) and p.cash - redeemCost(sq) >= 400) return g.redeem(sq);
+        }
+        switch (g.phase) {
+            .buy => if (p.cash - squares[p.pos].price >= 50) g.buy() else g.decline(),
+            .roll => if (g.canUseJailCard()) g.useJailCard() else g.roll(),
+            .done => {
+                // Not every turn, so humans are not asked constantly.
+                if (g.prng.random().uintLessThan(u8, 4) == 0) if (g.botOffer()) |t| {
+                    if (g.players[t.to].bot) g.trade(t) else g.offer = t;
+                    return;
+                };
+                g.endTurn();
+            },
+            .over => {},
+        }
+    }
+};
+
+const themes = @import("themes.zig").all;
+const expect = std.testing.expect;
+const expectEqual = std.testing.expectEqual;
+
+fn testGame() Game {
+    return .init(&themes[0], &.{ false, false, false }, 1);
+}
+
+test "buying, group rent and houses" {
+    var g = testGame();
+    g.play(1, 2);
+    try expectEqual(.buy, g.phase);
+    g.buy();
+    try expectEqual(1440, g.players[0].cash);
+    try expectEqual(4, g.rent(3, false));
+    try expect(!g.canBuild(3));
+    g.lots[1].owner = 0;
+    try expectEqual(8, g.rent(3, false));
+    g.build(3);
+    try expect(!g.canBuild(3));
+    try expect(!g.canMortgage(1));
+    try expectEqual(20, g.rent(3, false));
+    g.endTurn();
+    g.play(1, 2);
+    try expectEqual(1480, g.players[1].cash);
+    try expectEqual(1410, g.players[0].cash);
+}
+
+test "station and utility rent" {
+    var g = testGame();
+    g.dice = .{ 3, 4 };
+    g.lots[5].owner = 1;
+    g.lots[12].owner = 1;
+    try expectEqual(25, g.rent(5, false));
+    try expectEqual(50, g.rent(5, true));
+    try expectEqual(28, g.rent(12, false));
+    try expectEqual(70, g.rent(12, true));
+    for ([_]u8{ 15, 25, 35, 28 }) |sq| g.lots[sq].owner = 1;
+    try expectEqual(200, g.rent(5, false));
+    try expectEqual(70, g.rent(12, false));
+}
+
+test "doubles grant another roll and the third sends you to jail" {
+    var g = testGame();
+    g.players[0].pos = 10;
+    g.play(5, 5);
+    try expectEqual(.roll, g.phase);
+    g.players[0].pos = 10;
+    g.play(5, 5);
+    g.play(1, 1);
+    try expectEqual(board.jail, g.players[0].pos);
+    try expectEqual(1, g.players[0].jail_turn);
+    try expectEqual(.done, g.phase);
+}
+
+test "third failed jail roll costs the fine and moves" {
+    var g = testGame();
+    g.players[0].pos = board.jail;
+    g.players[0].jail_turn = 1;
+    for (0..2) |_| {
+        g.play(4, 6);
+        try expectEqual(board.jail, g.players[0].pos);
+        g.phase = .roll;
+    }
+    g.play(4, 6);
+    try expectEqual(20, g.players[0].pos);
+    try expectEqual(1450, g.players[0].cash);
+    try expectEqual(0, g.players[0].jail_turn);
+}
+
+test "passing GO pays the salary" {
+    var g = testGame();
+    g.players[0].pos = 35;
+    g.play(2, 3);
+    try expectEqual(1700, g.players[0].cash);
+}
+
+test "bankruptcy hands the creditor only what the debtor had" {
+    var g = testGame();
+    g.lots[39] = .{ .owner = 1 };
+    g.lots[37] = .{ .owner = 1 };
+    g.lots[1] = .{ .owner = 0, .mortgaged = true };
+    g.players[0].pos = 36;
+    g.players[0].cash = 40;
+    g.play(1, 2);
+    try expectEqual(-60, g.players[0].cash);
+    try expect(!g.canEndTurn());
+    g.goBankrupt();
+    try expectEqual(1540, g.players[1].cash);
+    try expectEqual(1, g.lots[1].owner);
+    try expectEqual(1, g.current);
+    try expectEqual(.roll, g.phase);
+}
+
+test "bots price a trade that completes a group" {
+    var g = testGame();
+    g.lots[1].owner = 0;
+    g.lots[3].owner = 1;
+    var t: Trade = .{ .to = 1, .cash = 60 };
+    t.lots[3] = true;
+    try expect(!g.botAccepts(t));
+    t.cash = 200;
+    try expect(g.botAccepts(t));
+    g.trade(t);
+    try expectEqual(0, g.lots[3].owner);
+    try expectEqual(1700, g.players[1].cash);
+}
+
+test "a computer offers a human a price for the missing lot" {
+    var g: Game = .init(&themes[0], &.{ true, false }, 1);
+    g.lots[37].owner = 0;
+    g.lots[39].owner = 1;
+    g.phase = .done;
+    while (g.current == 0 and g.offer == null) {
+        g.botStep();
+        if (g.current == 1) {
+            g.current = 0;
+            g.phase = .done;
+        }
+    }
+    const cash = g.offer.?.cash;
+    try expect(cash > squares[39].price);
+    g.answerOffer(true);
+    try expectEqual(0, g.lots[39].owner);
+    try expectEqual(1500 + cash, g.players[1].cash);
+    try expectEqual(null, g.offer);
+}
+
+test "computer players can play whole games without breaking the rules" {
+    var finished: usize = 0;
+    for (0..200) |seed| {
+        const count = 2 + seed % 5;
+        const bots: [max_players]bool = @splat(true);
+        var g: Game = .init(&themes[seed % themes.len], bots[0..count], seed);
+        for (0..20_000) |_| {
+            g.botStep();
+            for (g.players[0..count], 0..) |p, i| {
+                if (i != g.current) try expect(p.cash >= 0);
+                for (g.lots) |lot| if (lot.owner == @as(u8, @intCast(i))) try expect(!p.bankrupt);
+            }
+            for (g.lots) |lot| try expect(!lot.mortgaged or lot.houses == 0);
+            if (g.phase == .over) {
+                finished += 1;
+                break;
+            }
+        }
+    }
+    try expect(finished >= 190);
+}
