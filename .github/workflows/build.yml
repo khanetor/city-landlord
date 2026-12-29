@@ -37,6 +37,9 @@ jobs:
             mv "$dir/bin" "$name"
             rm -f "$name"/*.pdb
             cp LICENSE src/assets/FiraSans-OFL.txt "$name"
+            for notice in PHOTO-CREDITS.md src/assets/NotoEmoji-LICENSE.txt; do
+              if [ -f "$notice" ]; then cp "$notice" "$name"; fi
+            done
             case $name in
               *windows*) zip -r "dist/$name.zip" "$name" ;;
               *) tar -czf "dist/$name.tar.gz" "$name" ;;
