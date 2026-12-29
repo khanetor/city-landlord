@@ -3,6 +3,7 @@ pub const themes = @import("themes.zig").all;
 pub const Theme = @import("themes.zig").Theme;
 const game = @import("game.zig");
 pub const Game = game.Game;
+pub const Seat = game.Seat;
 pub const Trade = game.Trade;
 pub const max_players = game.max_players;
 pub const hotel = game.hotel;

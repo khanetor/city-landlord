@@ -10,7 +10,13 @@ pub const hotel = 5;
 pub const jail_fine = 50;
 const go_salary = 200;
 
+pub const Seat = struct {
+    name: []const u8,
+    bot: bool = false,
+};
+
 pub const Player = struct {
+    name: []const u8 = "",
     bot: bool = false,
     cash: i32 = 1500,
     pos: u8 = 0,
@@ -75,10 +81,10 @@ pub const Game = struct {
     /// Oldest line first.
     log: [12]Line = @splat(.{}),
 
-    pub fn init(theme: *const Theme, bots: []const bool, seed: u64) Game {
-        assert(bots.len >= 2 and bots.len <= max_players);
-        var g: Game = .{ .theme = theme, .count = @intCast(bots.len), .prng = .init(seed) };
-        for (bots, 0..) |bot, i| g.players[i].bot = bot;
+    pub fn init(theme: *const Theme, seats: []const Seat, seed: u64) Game {
+        assert(seats.len >= 2 and seats.len <= max_players);
+        var g: Game = .{ .theme = theme, .count = @intCast(seats.len), .prng = .init(seed) };
+        for (seats, 0..) |seat, i| g.players[i] = .{ .name = seat.name, .bot = seat.bot };
         g.prng.random().shuffle(u8, &g.chance.order);
         g.prng.random().shuffle(u8, &g.chest.order);
         g.say("Welcome to {s}!", .{theme.name});
@@ -126,18 +132,17 @@ pub const Game = struct {
         assert(g.canRoll());
         g.dice = .{ a, b };
         const p = g.me();
-        const who = g.current + 1;
         if (p.jail_turn > 0) {
             g.doubles = 0;
             if (a == b) {
-                g.say("Player {d} rolls double {d} and leaves jail", .{ who, a });
+                g.say("{s} rolls double {d} and leaves jail", .{ p.name, a });
             } else if (p.jail_turn < 3) {
-                g.say("Player {d} rolls {d} and {d} and stays in jail", .{ who, a, b });
+                g.say("{s} rolls {d} and {d} and stays in jail", .{ p.name, a, b });
                 p.jail_turn += 1;
                 g.phase = .done;
                 return;
             } else {
-                g.say("Player {d} pays {s}{d} to leave jail", .{ who, g.theme.currency, jail_fine });
+                g.say("{s} pays {s}{d} to leave jail", .{ p.name, g.theme.currency, jail_fine });
                 g.pay(jail_fine, null);
             }
             p.jail_turn = 0;
@@ -149,13 +154,13 @@ pub const Game = struct {
         } else if (a == b) {
             g.doubles += 1;
             if (g.doubles == 3) {
-                g.say("Player {d} rolls a third double", .{who});
+                g.say("{s} rolls a third double", .{p.name});
                 g.goToJail();
                 return;
             }
         } else g.doubles = 0;
         g.moveTo((p.pos + a + b) % 40);
-        g.say("Player {d} rolls {d} and lands on {s}", .{ who, a + b, g.squareName(p.pos) });
+        g.say("{s} rolls {d} and lands on {s}", .{ p.name, a + b, g.squareName(p.pos) });
         g.land(false);
     }
 
@@ -163,7 +168,7 @@ pub const Game = struct {
         const p = g.me();
         if (sq < p.pos) {
             p.cash += go_salary;
-            g.say("Player {d} passes GO and collects {s}{d}", .{ g.current + 1, g.theme.currency, go_salary });
+            g.say("{s} passes GO and collects {s}{d}", .{ g.me().name, g.theme.currency, go_salary });
         }
         p.pos = sq;
     }
@@ -174,7 +179,7 @@ pub const Game = struct {
         p.jail_turn = 1;
         g.doubles = 0;
         g.phase = .done;
-        g.say("Player {d} goes to jail", .{g.current + 1});
+        g.say("{s} goes to jail", .{g.me().name});
     }
 
     fn settle(g: *Game) void {
@@ -200,12 +205,12 @@ pub const Game = struct {
                 if (owner != g.current and !g.lots[sq].mortgaged) {
                     const due = g.rent(sq, boosted);
                     g.pay(due, owner);
-                    g.say("Player {d} pays Player {d} {s}{d} rent", .{ g.current + 1, owner + 1, g.theme.currency, due });
+                    g.say("{s} pays {s} {s}{d} rent", .{ g.me().name, g.players[owner].name, g.theme.currency, due });
                 }
             },
             .tax => {
                 g.pay(s.price, null);
-                g.say("Player {d} pays {s}{d} tax", .{ g.current + 1, g.theme.currency, s.price });
+                g.say("{s} pays {s}{d} tax", .{ g.me().name, g.theme.currency, s.price });
             },
             .chance => return g.apply("Chance", g.chance.draw(&board.chance)),
             .chest => return g.apply("Community Chest", g.chest.draw(&board.chest)),
@@ -271,7 +276,7 @@ pub const Game = struct {
         assert(g.canPayFine());
         g.pay(jail_fine, null);
         g.me().jail_turn = 0;
-        g.say("Player {d} pays {s}{d} to leave jail", .{ g.current + 1, g.theme.currency, jail_fine });
+        g.say("{s} pays {s}{d} to leave jail", .{ g.me().name, g.theme.currency, jail_fine });
     }
 
     pub fn canUseJailCard(g: *Game) bool {
@@ -282,7 +287,7 @@ pub const Game = struct {
         assert(g.canUseJailCard());
         g.me().jail_cards -= 1;
         g.me().jail_turn = 0;
-        g.say("Player {d} uses a card to leave jail", .{g.current + 1});
+        g.say("{s} uses a card to leave jail", .{g.me().name});
     }
 
     pub fn canBuy(g: *Game) bool {
@@ -294,7 +299,7 @@ pub const Game = struct {
         const sq = g.me().pos;
         g.pay(squares[sq].price, null);
         g.lots[sq].owner = g.current;
-        g.say("Player {d} buys {s}", .{ g.current + 1, g.squareName(sq) });
+        g.say("{s} buys {s}", .{ g.me().name, g.squareName(sq) });
         g.settle();
     }
 
@@ -343,15 +348,15 @@ pub const Game = struct {
             g.players[c].cash += p.cash;
             g.players[c].jail_cards += p.jail_cards;
         }
-        p.* = .{ .bot = p.bot, .cash = 0, .pos = p.pos, .bankrupt = true };
-        g.say("Player {d} is bankrupt", .{g.current + 1});
+        p.* = .{ .name = p.name, .bot = p.bot, .cash = 0, .pos = p.pos, .bankrupt = true };
+        g.say("{s} is bankrupt", .{g.me().name});
         g.nextPlayer();
 
         var alive: u8 = 0;
         for (g.players[0..g.count]) |q| alive += @intFromBool(!q.bankrupt);
         if (alive == 1) {
             g.phase = .over;
-            g.say("Player {d} wins the game!", .{g.current + 1});
+            g.say("{s} wins the game!", .{g.me().name});
         }
     }
 
@@ -412,7 +417,7 @@ pub const Game = struct {
         g.me().cash -= squares[sq].house_cost;
         g.lots[sq].houses += 1;
         const what = if (g.lots[sq].houses == hotel) "hotel" else "house";
-        g.say("Player {d} builds a {s} on {s}", .{ g.current + 1, what, g.squareName(sq) });
+        g.say("{s} builds a {s} on {s}", .{ g.me().name, what, g.squareName(sq) });
     }
 
     pub fn canSell(g: *Game, sq: u8) bool {
@@ -428,7 +433,7 @@ pub const Game = struct {
         assert(g.canSell(sq));
         g.me().cash += @divExact(squares[sq].house_cost, 2);
         g.lots[sq].houses -= 1;
-        g.say("Player {d} sells a building on {s}", .{ g.current + 1, g.squareName(sq) });
+        g.say("{s} sells a building on {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     pub fn canMortgage(g: *Game, sq: u8) bool {
@@ -439,7 +444,7 @@ pub const Game = struct {
         assert(g.canMortgage(sq));
         g.me().cash += @divExact(squares[sq].price, 2);
         g.lots[sq].mortgaged = true;
-        g.say("Player {d} mortgages {s}", .{ g.current + 1, g.squareName(sq) });
+        g.say("{s} mortgages {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     /// The mortgage value plus 10% interest.
@@ -455,7 +460,7 @@ pub const Game = struct {
         assert(g.canRedeem(sq));
         g.me().cash -= redeemCost(sq);
         g.lots[sq].mortgaged = false;
-        g.say("Player {d} pays off the mortgage on {s}", .{ g.current + 1, g.squareName(sq) });
+        g.say("{s} pays off the mortgage on {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     // Trading
@@ -484,7 +489,7 @@ pub const Game = struct {
         for (&g.lots, t.lots) |*lot, selected| {
             if (selected) lot.owner = if (lot.owner == g.current) t.to else g.current;
         }
-        g.say("Player {d} and Player {d} make a trade", .{ g.current + 1, t.to + 1 });
+        g.say("{s} and {s} make a trade", .{ g.me().name, g.players[t.to].name });
     }
 
     fn worth(g: *const Game, player: u8) i32 {
@@ -525,7 +530,7 @@ pub const Game = struct {
     pub fn answerOffer(g: *Game, accept: bool) void {
         const t = g.offer.?;
         g.offer = null;
-        if (accept) g.trade(t) else g.say("Player {d} declines the trade", .{t.to + 1});
+        if (accept) g.trade(t) else g.say("{s} declines the trade", .{g.players[t.to].name});
     }
 
     /// Takes one action, so the caller can pace the turn.
@@ -563,7 +568,7 @@ const expect = std.testing.expect;
 const expectEqual = std.testing.expectEqual;
 
 fn testGame() Game {
-    return .init(&themes[0], &.{ false, false, false }, 1);
+    return .init(&themes[0], &.{ .{ .name = "Ann" }, .{ .name = "Bo" }, .{ .name = "Cy" } }, 1);
 }
 
 test "buying, group rent and houses" {
@@ -584,6 +589,13 @@ test "buying, group rent and houses" {
     g.play(1, 2);
     try expectEqual(1480, g.players[1].cash);
     try expectEqual(1410, g.players[0].cash);
+}
+
+test "messages use the players' names" {
+    var g = testGame();
+    g.lots[3].owner = 1;
+    g.play(1, 2);
+    try std.testing.expectEqualStrings("Ann pays Bo ₫4 rent", g.log[g.log.len - 1].text());
 }
 
 test "station and utility rent" {
@@ -667,7 +679,7 @@ test "bots price a trade that completes a group" {
 }
 
 test "a computer offers a human a price for the missing lot" {
-    var g: Game = .init(&themes[0], &.{ true, false }, 1);
+    var g: Game = .init(&themes[0], &.{ .{ .name = "Bot", .bot = true }, .{ .name = "Ann" } }, 1);
     g.lots[37].owner = 0;
     g.lots[39].owner = 1;
     g.phase = .done;
@@ -690,8 +702,8 @@ test "computer players can play whole games without breaking the rules" {
     var finished: usize = 0;
     for (0..200) |seed| {
         const count = 2 + seed % 5;
-        const bots: [max_players]bool = @splat(true);
-        var g: Game = .init(&themes[seed % themes.len], bots[0..count], seed);
+        const seats: [max_players]Seat = @splat(.{ .name = "Bot", .bot = true });
+        var g: Game = .init(&themes[seed % themes.len], seats[0..count], seed);
         for (0..20_000) |_| {
             g.botStep();
             for (g.players[0..count], 0..) |p, i| {
