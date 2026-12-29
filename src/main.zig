@@ -58,12 +58,18 @@ pub fn main(init: std.process.Init) !void {
         list[95..].* = .{ '€', '₫', '¥', '฿', '₴', 'č' };
         break :blk list;
     };
-    font = try rl.loadFontFromMemory(".ttf", @embedFile("assets/FiraSans-Medium.ttf"), 48, &codepoints);
+    font = try rl.loadFontFromMemory(".ttf", @embedFile("assets/FiraSans-Medium.ttf"), 96, &codepoints);
     defer rl.unloadFont(font);
     rl.genTextureMipmaps(&font.texture);
     rl.setTextureFilter(font.texture, .trilinear);
     rg.setFont(font);
     rg.setStyle(.default, .text_size, 18);
+    rg.setStyle(.default, .text_spacing, 0);
+    // raygui's default grey text on grey buttons looks disabled.
+    rg.setStyle(.default, .base_color_normal, @bitCast(@as(u32, 0xFFFFFFFF)));
+    rg.setStyle(.default, .text_color_normal, @bitCast(@as(u32, 0x1E1E24FF)));
+    rg.setStyle(.default, .text_color_focused, @bitCast(@as(u32, 0x1E1E24FF)));
+    rg.setStyle(.default, .text_color_pressed, @bitCast(@as(u32, 0x1E1E24FF)));
 
     var app: App = .{};
     while (!rl.windowShouldClose()) {
@@ -249,6 +255,11 @@ fn drawBoard(app: *App, g: *Game) void {
     for (g.players[0..g.count], app.shown[0..g.count], 0..) |p, shown, i| {
         if (p.bankrupt) continue;
         const r = squareRect(shown);
+        if (r.width > r.height) {
+            // Side squares only have room for one row between the name and the price.
+            token(i, .init(r.x + 11 + @as(f32, @floatFromInt(i)) * 16, r.y + 40), 7);
+            continue;
+        }
         const col: f32 = @floatFromInt(i % 3);
         const row: f32 = @floatFromInt(i / 3);
         token(i, .init(r.x + r.width / 2 + (col - 1) * 20, r.y + r.height / 2 + 2 + row * 20), 9);
@@ -304,7 +315,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
             return;
         }
         app.confirm_quit = true;
-    } else if (rl.isMouseButtonPressed(.left)) app.confirm_quit = false;
+    } else if (!rl.checkCollisionPointRec(rl.getMousePosition(), .init(x, 744, half, 36))) app.confirm_quit = false;
 
     if (g.phase == .over) {
         text("Player {d} wins!", .{g.current + 1}, x, actions_y, 40, rl.getColor(g.theme.accent));
@@ -336,17 +347,19 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
             if (button(g.canGoBankrupt(), x, y + 30, half, "Declare bankruptcy", .{})) return g.goBankrupt();
         } else switch (g.phase) {
             .roll => {
-                if (button(true, x, y, half, "Roll dice (Space)", .{}) or space) return g.roll();
+                if (button(true, x, y, half, "Roll dice (Space)", .{}) or space) {
+                    g.roll();
+                    if (g.phase == .buy) app.selected = g.me().pos;
+                    return;
+                }
                 if (g.me().jail_turn > 0) {
                     if (button(g.canPayFine(), x + half + 10, y, half, "Pay {s}{d} fine", .{ cur, monopoly.jail_fine })) g.payFine();
                     if (button(g.canUseJailCard(), x + half + 10, y + 42, half, "Use jail card", .{})) g.useJailCard();
                 }
             },
             .buy => {
-                const sq = g.me().pos;
-                if (button(g.canBuy(), x, y, half, "Buy for {s}{d}", .{ cur, squares[sq].price })) return g.buy();
+                if (button(g.canBuy(), x, y, half, "Buy for {s}{d}", .{ cur, squares[g.me().pos].price })) return g.buy();
                 if (button(true, x + half + 10, y, half, "Do not buy", .{})) return g.decline();
-                return drawDeed(g, sq, can_act);
             },
             .done => if (button(true, x, y, half, "End turn (Space)", .{}) or space) return g.endTurn(),
             .over => unreachable,
@@ -439,7 +452,7 @@ fn drawTrade(app: *App, g: *Game) void {
     const ok = g.canTrade(t.*);
     if (g.players[t.to].bot) {
         const accepts = ok and g.botAccepts(t.*);
-        text("{s}", .{if (!ok) "" else if (accepts) "Player will accept this deal." else "Player wants a better deal."}, x, 654, 18, ink);
+        if (ok) text("Player {d} {s}.", .{ t.to + 1, if (accepts) "accepts this deal" else "wants a better deal" }, x, 654, 18, ink);
         if (button(accepts, x, 686, half, "Make trade", .{})) {
             g.trade(t.*);
             app.trade = null;
