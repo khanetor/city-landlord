@@ -19,7 +19,7 @@ const plate: rl.Color = .init(255, 255, 255, 215);
 const hotel_red: rl.Color = .init(210, 30, 40, 255);
 
 pub const View = struct {
-    avatars: []const art.Icon,
+    pieces: [rules.max_players]art.Icon,
     /// Where each piece stands while it walks to its real square.
     shown: []const u8,
     picked: [40]bool,
@@ -235,7 +235,7 @@ fn drawTokenGroup(g: *const Game, view: View, sq: u8, jailed: bool, area: rl.Rec
         const dx = @as(f32, @floatFromInt(i % columns)) - @as(f32, @floatFromInt(in_row - 1)) / 2;
         const dy = @as(f32, @floatFromInt(row)) - @as(f32, @floatFromInt(rows - 1)) / 2;
         const center: rl.Vector2 = .init(area.x + area.width / 2 + dx * cell, area.y + area.height / 2 + dy * cell);
-        art.token(player, view.avatars[player], center, cell / 2 - 1.5);
+        art.token(player, view.pieces[player], center, cell / 2 - 1.5);
     }
 }
 

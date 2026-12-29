@@ -27,7 +27,8 @@ const App = struct {
     bots: [max_players]bool = .{ false, true, true, true, true, true },
     /// Typed names, zero-terminated. The running game points into these.
     names: [max_players][16:0]u8 = @splat(@splat(0)),
-    avatars: [max_players]art.Icon = .{ .top_hat, .race_car, .dog, .ship, .cat, .boot },
+    /// Positions in the city's piece set, so everyone's piece follows when the city changes.
+    pieces: [max_players]u8 = .{ 0, 1, 2, 3, 4, 5 },
     /// The seat whose name is being typed.
     editing: ?usize = null,
     game: ?Game = null,
@@ -55,10 +56,14 @@ const App = struct {
     }
 
     /// Moves a seat on to the next playing piece nobody has.
-    fn nextAvatar(app: *App, seat: usize) void {
-        var i = @backingInt(app.avatars[seat]);
-        while (std.mem.indexOfScalar(art.Icon, &app.avatars, @fromBackingInt(@intCast(i))) != null) i = (i + 1) % art.avatar_count;
-        app.avatars[seat] = @fromBackingInt(@intCast(i));
+    fn nextPiece(app: *App, seat: usize) void {
+        var i = app.pieces[seat];
+        while (std.mem.indexOfScalar(u8, &app.pieces, i) != null) i = (i + 1) % 12;
+        app.pieces[seat] = i;
+    }
+
+    fn piece(app: *const App, seat: usize) art.Icon {
+        return themes[app.theme].style.pieces.icons[app.pieces[seat]];
     }
 };
 
@@ -115,7 +120,7 @@ fn setup(app: *App, seed: u64) void {
         if (n == app.count) rl.drawRectangleRec(.init(x - 4, 326, 68, 44), accent);
         if (button(true, x, 330, 60, "{d}", .{n})) app.count = n;
     }
-    text("Click a piece to change it. All players take turns on this computer.", .{}, 200, 388, 18, ink);
+    text("Pieces: {s}. Click a piece to change it. Everyone takes turns on this computer.", .{theme.style.pieces.name}, 200, 388, 18, ink);
     for (0..app.count) |i| drawSeat(app, i, @floatFromInt(200 + (i % 2) * 455), @floatFromInt(425 + (i / 2) * 72));
 
     if (button(true, 540, 690, 200, "Start game", .{})) app.start(seed);
@@ -124,8 +129,8 @@ fn setup(app: *App, seed: u64) void {
 fn drawSeat(app: *App, i: usize, x: f32, y: f32) void {
     const center: rl.Vector2 = .init(x + 28, y + 18);
     const hovered = rl.checkCollisionPointCircle(rl.getMousePosition(), center, 28);
-    art.token(i, app.avatars[i], center, if (hovered) 30 else 28);
-    if (hovered and rl.isMouseButtonPressed(.left)) app.nextAvatar(i);
+    art.token(i, app.piece(i), center, if (hovered) 30 else 28);
+    if (hovered and rl.isMouseButtonPressed(.left)) app.nextPiece(i);
 
     const editing = app.editing == i;
     if (rg.textBox(.init(x + 68, y, 210, 36), &app.names[i], editing)) app.editing = if (editing) null else i;
@@ -140,7 +145,9 @@ fn play(app: *App, g: *Game) void {
 
     var picked: [40]bool = @splat(false);
     if (app.trade) |t| picked = t.lots else if (app.selected) |sq| picked[sq] = true;
-    const hovered = board_view.draw(g, .{ .avatars = &app.avatars, .shown = &app.shown, .picked = picked });
+    var pieces: [max_players]art.Icon = undefined;
+    for (&pieces, 0..) |*piece, i| piece.* = app.piece(i);
+    const hovered = board_view.draw(g, .{ .pieces = pieces, .shown = &app.shown, .picked = picked });
     if (hovered) |sq| if (rl.isMouseButtonPressed(.left)) {
         if (app.trade) |*t| {
             if (g.tradable(sq, t.to)) t.lots[sq] = !t.lots[sq];
@@ -169,7 +176,7 @@ fn drawPlayers(app: *const App, g: *const Game) void {
     for (g.players[0..g.count], 0..) |p, i| {
         const y: f32 = @floatFromInt(board_view.margin + 12 + i * 40);
         if (i == g.current) rl.drawRectangleRounded(.init(panel_x, y - 2, panel_w, 38), 0.3, 6, rl.fade(rl.getColor(g.theme.accent), 0.25));
-        art.token(i, app.avatars[i], .init(panel_x + 22, y + 17), 16);
+        art.token(i, app.piece(i), .init(panel_x + 22, y + 17), 16);
         ui.textFit(p.name, panel_x + 46, y + 7, 160, 20, ink);
         if (p.bot) art.icon(.robot, .init(panel_x + 224, y + 17), 24);
         if (p.bankrupt) {
@@ -198,7 +205,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
 
     if (g.phase == .over) {
         ui.textFit("The winner is", x, actions_y, panel_w, 24, ink);
-        art.token(g.current, app.avatars[g.current], .init(x + 40, actions_y + 80), 38);
+        art.token(g.current, app.piece(g.current), .init(x + 40, actions_y + 80), 38);
         ui.textFit(g.me().name, x + 95, actions_y + 55, panel_w - 100, 48, rl.getColor(g.theme.accent));
         return;
     }
@@ -351,10 +358,11 @@ fn drawTrade(app: *App, g: *Game) void {
 
 test "changing a piece skips the ones already taken" {
     var app: App = .{};
-    app.nextAvatar(0);
-    try std.testing.expectEqual(.penguin, app.avatars[0]);
-    app.nextAvatar(1);
-    try std.testing.expectEqual(.duck, app.avatars[1]);
+    app.nextPiece(0);
+    try std.testing.expectEqual(6, app.pieces[0]);
+    app.pieces[1] = 11;
+    app.nextPiece(1);
+    try std.testing.expectEqual(0, app.pieces[1]);
 }
 
 test "blank names fall back to the seat number" {

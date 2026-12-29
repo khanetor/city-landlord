@@ -7,7 +7,6 @@ const ui = @import("ui.zig");
 const icon_list = rules.icons;
 
 pub const Icon = icon_list.Icon;
-pub const avatar_count = icon_list.avatar_count;
 
 const icon_cell = 128;
 const pattern_cell = 64;
@@ -92,10 +91,10 @@ pub fn photo(street: u8, r: rl.Rectangle) void {
     rl.drawTexturePro(themed.?.photos, source, r, .init(0, 0), 0, .white);
 }
 
-/// A pewter playing piece on a disc in the player's colour.
-pub fn token(player: usize, avatar: Icon, center: rl.Vector2, radius: f32) void {
+/// A playing piece on a disc in the player's colour.
+pub fn token(player: usize, piece: Icon, center: rl.Vector2, radius: f32) void {
     rl.drawCircleV(center, radius + 1, .white);
     rl.drawCircleV(center, radius, ui.player_colors[player]);
     rl.drawCircleV(center, radius * 0.84, .init(240, 242, 246, 255));
-    icon(avatar, center, radius * 1.4);
+    icon(piece, center, radius * 1.4);
 }
