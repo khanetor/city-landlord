@@ -37,7 +37,7 @@ ICONS = {
 
 
 def fetch(url):
-    agent = {"User-Agent": "city-landlord-assets/0.1 (https://github.com/khanetor/monopoly)"}
+    agent = {"User-Agent": "city-landlord-assets/0.1 (https://github.com/khanetor/city-landlord)"}
     for attempt in range(8):
         try:
             return urllib.request.urlopen(urllib.request.Request(url, headers=agent), timeout=60).read()

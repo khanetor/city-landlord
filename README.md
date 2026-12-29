@@ -5,7 +5,7 @@ A property trading board game for 2 to 6 people or computer players on one machi
 
 ## Download
 
-Get the file for your computer from the [latest release](https://github.com/khanetor/monopoly/releases/latest), unpack
+Get the file for your computer from the [latest release](https://github.com/khanetor/city-landlord/releases/latest), unpack
 it and run `city-landlord`. macOS needs version 15 or newer.
 
 The game is not signed, so the first launch is blocked. On macOS, allow it under System Settings > Privacy & Security >
@@ -18,7 +18,7 @@ zig build run
 zig build test
 ```
 
-To publish a release, push a version tag: `git tag v0.2.0 && git push origin v0.2.0`.
+To publish a release, push a version tag: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 ## Play
 
