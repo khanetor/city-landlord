@@ -35,19 +35,30 @@ fn score(pattern: Pattern) Score {
     };
 }
 
+const CashCue = enum(u1) { loss, gain };
+
 pub const Music = struct {
     ready: bool = false,
     muted: bool = false,
     theme: ?*const Theme = null,
     sound: ?rl.Sound = null,
+    cues: [2]?rl.Sound = @splat(null),
+    pending: [12]CashCue = undefined,
+    pending_len: usize = 0,
 
     pub fn init() Music {
         rl.initAudioDevice();
-        return .{ .ready = rl.isAudioDeviceReady() };
+        var m: Music = .{ .ready = rl.isAudioDeviceReady() };
+        if (m.ready) {
+            m.cues[@backingInt(CashCue.loss)] = load(renderCue(.loss), 0.6);
+            m.cues[@backingInt(CashCue.gain)] = load(renderCue(.gain), 0.6);
+        }
+        return m;
     }
 
     pub fn deinit(m: *Music) void {
         if (m.sound) |s| rl.unloadSound(s);
+        for (m.cues) |cue| if (cue) |s| rl.unloadSound(s);
         if (m.ready) rl.closeAudioDevice();
     }
 
@@ -56,6 +67,18 @@ pub const Music = struct {
         if (m.sound) |s| {
             if (m.muted) rl.pauseSound(s) else rl.resumeSound(s);
         }
+        if (m.muted) {
+            m.pending_len = 0;
+            for (m.cues) |cue| if (cue) |s| rl.stopSound(s);
+        }
+    }
+
+    pub fn cashChange(m: *Music, change: i32) void {
+        if (!m.ready or m.muted or change == 0 or m.pending_len == m.pending.len) return;
+        const cue: CashCue = if (change > 0) .gain else .loss;
+        if (m.cues[@backingInt(cue)] == null) return;
+        m.pending[m.pending_len] = cue;
+        m.pending_len += 1;
     }
 
     pub fn update(m: *Music, theme: *const Theme) void {
@@ -64,16 +87,41 @@ pub const Music = struct {
             if (m.sound) |s| rl.unloadSound(s);
             m.sound = null;
             m.theme = theme;
-            const frames = render(score(theme.style.pattern), theme.name);
-            const s = rl.loadSoundFromWave(.{ .frameCount = @intCast(frames), .sampleRate = rate, .sampleSize = 16, .channels = 1, .data = &pcm });
-            if (rl.isSoundValid(s)) {
-                m.sound = s;
-                rl.setSoundVolume(s, 0.45);
-            }
+            m.sound = load(render(score(theme.style.pattern), theme.name), 0.45);
         }
         if (m.sound) |s| if (!rl.isSoundPlaying(s)) rl.playSound(s);
+        if (m.pending_len == 0) return;
+        for (m.cues) |cue| if (cue) |s| {
+            if (rl.isSoundPlaying(s)) return;
+        };
+        rl.playSound(m.cues[@backingInt(m.pending[0])].?);
+        m.pending_len -= 1;
+        std.mem.copyForwards(CashCue, m.pending[0..m.pending_len], m.pending[1 .. m.pending_len + 1]);
     }
 };
+
+fn load(frames: usize, volume: f32) ?rl.Sound {
+    const s = rl.loadSoundFromWave(.{ .frameCount = @intCast(frames), .sampleRate = rate, .sampleSize = 16, .channels = 1, .data = &pcm });
+    if (!rl.isSoundValid(s)) return null;
+    rl.setSoundVolume(s, volume);
+    return s;
+}
+
+fn renderCue(cue: CashCue) usize {
+    const out = pcm[0 .. rate / 5];
+    @memset(out, 0);
+    switch (cue) {
+        .gain => {
+            note(out, 0, rate / 11, 660, .glass, 0.44);
+            note(out, rate / 17, rate / 7, 990, .glass, 0.38);
+        },
+        .loss => {
+            note(out, 0, rate / 11, 440, .strings, 0.42);
+            note(out, rate / 17, rate / 7, 294, .strings, 0.44);
+        },
+    }
+    return out.len;
+}
 
 fn frequency(s: Score, degree: usize, octave: f32) f32 {
     const n: f32 = @floatFromInt(@as(usize, s.root) + 12 * (degree / s.scale.len) + s.scale[degree % s.scale.len]);
@@ -121,6 +169,17 @@ fn render(s: Score, city: []const u8) usize {
         }
     }
     return out.len;
+}
+
+test "cash cues have distinct waveforms with silent endpoints" {
+    const n = renderCue(.gain);
+    try std.testing.expectEqual(0, pcm[0]);
+    try std.testing.expectEqual(0, pcm[n - 1]);
+    try std.testing.expect(std.mem.indexOfNone(i16, pcm[0..n], &.{0}) != null);
+    const gain = pcm[0 .. rate / 20].*;
+    try std.testing.expectEqual(n, renderCue(.loss));
+    try std.testing.expect(!std.mem.eql(i16, &gain, pcm[0..gain.len]));
+    try std.testing.expectEqual(0, pcm[n - 1]);
 }
 
 test "generated tracks contain audio, with silent endpoints and different tempos" {

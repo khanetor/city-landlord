@@ -266,7 +266,7 @@ fn drawMiddle(g: *const Game) void {
 
     const log = g.log[g.log.len - 9 ..];
     rl.drawRectangleRounded(.init(x + 40, y + 298, w - 80, 240), 0.06, 8, rl.getColor(g.theme.board));
-    ui.text("Recent activity", .{}, x + 54, y + 309, 18, ink);
+    ui.text("Turn activity", .{}, x + 54, y + 309, 18, ink);
     const cur = g.theme.currency;
     const delta = g.turnCashChange();
     var summary: [96]u8 = undefined;
@@ -276,11 +276,14 @@ fn drawMiddle(g: *const Game) void {
     ui.textCentered(balance, x + 195, y + 309, w - 247, 17, cashColor(delta));
     rl.drawLine(x + 54, y + 332, x + w - 54, y + 332, rl.fade(ink, 0.22));
 
-    for (log, 0..) |line, i| {
-        const top: f32 = @floatFromInt(y + 339 + i * 21);
+    if (log[log.len - 1].len == 0) ui.text("No activity yet.", .{}, x + 54, y + 339, 17, rl.fade(ink, 0.7));
+    var top: f32 = y + 339;
+    for (log) |line| {
+        if (line.len == 0) continue;
+        defer top += 21;
         const change = line.cash_change;
         const width: f32 = if (change == 0) w - 108 else w - 225;
-        ui.textFit(line.text(), x + 54, top, width, 17, if (i == log.len - 1 or change != 0) ink else rl.fade(ink, 0.7));
+        ui.textFit(line.text(), x + 54, top, width, 17, if (change != 0) ink else rl.fade(ink, 0.7));
         if (change != 0) {
             const color = cashColor(change);
             rl.drawRectangleRounded(.init(x + w - 159, top - 1, 105, 20), 0.5, 6, rl.fade(color, 0.13));

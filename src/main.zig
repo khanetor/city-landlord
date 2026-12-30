@@ -151,7 +151,7 @@ fn setup(app: *App, seed: u64) bool {
 }
 
 fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
-    const label = if (!music.ready) "Music unavailable" else if (music.muted) "Music: off" else "Music: on";
+    const label = if (!music.ready) "Audio unavailable" else if (music.muted) "Audio: off" else "Audio: on";
     if (button(music.ready, x, y, w, "{s}", .{label})) music.toggle();
 }
 
@@ -186,7 +186,9 @@ fn play(app: *App, g: *Game) void {
 
     rl.drawRectangleRounded(.init(panel_x - 10, board_view.margin, panel_w + 20, board_view.size), 0.03, 8, rl.getColor(g.theme.board));
     drawPlayers(app, g);
+    const revision = g.log_revision;
     drawActions(app, g, walking);
+    if (app.game != null) for (g.activitySince(revision)) |entry| app.music.cashChange(entry.cash_change);
 }
 
 fn walkTokens(app: *App, g: *const Game) bool {

@@ -82,6 +82,7 @@ pub const Game = struct {
     prng: std.Random.DefaultPrng,
     /// Oldest line first.
     log: [12]Line = @splat(.{}),
+    log_revision: usize = 0,
 
     pub fn init(theme: *const Theme, seats: []const Seat, seed: u64) Game {
         assert(seats.len >= 2 and seats.len <= max_players);
@@ -90,7 +91,6 @@ pub const Game = struct {
         g.prng.random().shuffle(u8, &g.surprise.order);
         g.prng.random().shuffle(u8, &g.fund.order);
         g.turn_opening_cash = g.me().cash;
-        g.say("Welcome to {s}!", .{theme.name});
         return g;
     }
 
@@ -127,6 +127,12 @@ pub const Game = struct {
         const line = &g.log[g.log.len - 1];
         line.len = (std.fmt.bufPrint(&line.buf, fmt, args) catch unreachable).len;
         line.cash_change = change;
+        g.log_revision += 1;
+    }
+
+    pub fn activitySince(g: *const Game, revision: usize) []const Line {
+        const count = @min(g.log_revision - revision, g.log.len);
+        return g.log[g.log.len - count ..];
     }
 
     // Turn flow
@@ -331,6 +337,7 @@ pub const Game = struct {
         g.current = (g.current + 1) % g.count;
         while (g.me().bankrupt) g.current = (g.current + 1) % g.count;
         g.turn_opening_cash = g.me().cash;
+        g.log = @splat(.{});
     }
 
     /// Only allowed once selling and mortgaging everything would not clear the debt.
@@ -358,7 +365,6 @@ pub const Game = struct {
             g.players[c].jail_cards += p.jail_cards;
         }
         p.* = .{ .name = p.name, .bot = p.bot, .cash = 0, .pos = p.pos, .bankrupt = true };
-        g.say("{s} is bankrupt", .{g.me().name});
         g.nextPlayer();
 
         var alive: u8 = 0;
@@ -586,13 +592,33 @@ fn testGame() Game {
 
 test "income tax shows in the log and in the turn's cash change" {
     var g = testGame();
-    g.play(1, 3);
+    g.play(2, 2);
     const line = g.log[g.log.len - 1];
     try std.testing.expectEqualStrings("Ann pays Income Tax", line.text());
     try expectEqual(-200, line.cash_change);
     try expectEqual(-200, g.turnCashChange());
+    g.play(1, 4);
+    try std.testing.expectEqualStrings("Ann pays Income Tax", g.log[g.log.len - 2].text());
+    g.decline();
     g.endTurn();
     try expectEqual(0, g.turnCashChange());
+    for (g.log) |entry| {
+        try expectEqual(0, entry.len);
+        try expectEqual(0, entry.cash_change);
+    }
+}
+
+test "passing Start and landing on tax records both cash events" {
+    var g = testGame();
+    g.me().pos = 39;
+    const before = g.log_revision;
+    g.play(2, 3);
+    const entries = g.activitySince(before);
+    try expectEqual(3, entries.len);
+    try expectEqual(200, entries[0].cash_change);
+    try expectEqual(-200, entries[2].cash_change);
+    try expectEqual(0, g.turnCashChange());
+    try expectEqual(0, g.activitySince(g.log_revision).len);
 }
 
 test "buying, group rent and houses" {
