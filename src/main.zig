@@ -198,7 +198,8 @@ fn walkTokens(app: *App, g: *const Game) bool {
         walking = true;
         if (app.timer < 0.07) continue;
         const ahead = (p.pos + 40 - shown.*) % 40;
-        shown.* = if (p.jail_turn > 0) p.pos else if (ahead == 37) shown.* - 1 else (shown.* + 1) % 40;
+        // shortcut: infer short backward moves from the destination; track waypoints if animating each card step.
+        shown.* = if (p.jail_turn > 0) p.pos else if (ahead >= 37) (shown.* + 39) % 40 else (shown.* + 1) % 40;
     }
     if (walking and app.timer >= 0.07) app.timer = 0;
     return walking;
@@ -407,6 +408,22 @@ test "every city appears once and fits in its continent row" {
             if (theme.style.continent == row.continent) count += 1;
         }
         try std.testing.expectEqual(1, count);
+    }
+}
+
+test "token walking completes short backward moves and wraps past Start" {
+    var app: App = .{};
+    app.start(0);
+    const g = &app.game.?;
+    for ([_]u8{ 34, 36, 0, 39 }, [_]u8{ 33, 33, 39, 1 }, [_]u8{ 1, 3, 1, 2 }) |from, to, steps| {
+        app.shown[0] = from;
+        g.players[0].pos = to;
+        for (0..steps) |_| {
+            app.timer = 1;
+            try std.testing.expect(walkTokens(&app, g));
+        }
+        try std.testing.expectEqual(to, app.shown[0]);
+        try std.testing.expect(!walkTokens(&app, g));
     }
 }
 
