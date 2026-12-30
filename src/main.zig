@@ -6,6 +6,8 @@ const art = @import("art.zig");
 const board_view = @import("board_view.zig");
 const cityscape = @import("cityscape.zig");
 const Music = @import("music.zig").Music;
+const systemone = @import("systemone.zig");
+const Settings = @import("settings.zig").Settings;
 
 const Game = rules.Game;
 const squares = rules.board.squares;
@@ -50,6 +52,18 @@ const App = struct {
     move_revision: usize = 0,
     timer: f32 = 0,
     music: Music = .{},
+    settings: Settings = .{},
+    show_settings: bool = false,
+    /// The settings box being typed in.
+    editing_setting: ?usize = null,
+    save_failed: bool = false,
+    client: systemone.Client = undefined,
+    /// The model is answering a test question before the game starts.
+    checking: bool = false,
+    /// Why the model did not answer.
+    failure: ?[]const u8 = null,
+    /// The last trade a computer player refused.
+    refused: ?rules.Trade = null,
 
     fn name(app: *const App, seat: usize) []const u8 {
         const typed = std.mem.trim(u8, std.mem.sliceTo(&app.names[seat], 0), " ");
@@ -67,6 +81,39 @@ const App = struct {
         app.selected = null;
         app.trade = null;
         app.confirm_quit = false;
+        app.refused = null;
+    }
+
+    fn hasBots(app: *const App) bool {
+        return std.mem.indexOfScalar(bool, app.bots[0..app.count], true) != null;
+    }
+
+    fn ask(app: *App, g: *Game, options: []const rules.bot.Action) void {
+        app.failure = null;
+        var body: std.Io.Writer = .fixed(&app.client.body);
+        rules.bot.writeRequest(g, options, app.settings.getModel(), &body) catch unreachable;
+        app.client.ask(app.settings.getUrl(), app.settings.getToken(), body.end) catch |err| {
+            app.failure = app.client.explain(err);
+        };
+    }
+
+    /// Asks the model for a move, and returns it once the answer is there.
+    fn decide(app: *App, g: *Game, options: []const rules.bot.Action) ?rules.bot.Action {
+        if (app.client.pending == null) app.ask(g, options);
+        switch (app.client.poll() orelse return null) {
+            .choice => |key| {
+                if (rules.bot.findAction(options, key)) |action| return action;
+                app.failure = "The model chose a move that is not possible.";
+            },
+            .failure => |message| app.failure = message,
+        }
+        return null;
+    }
+
+    fn stopAsking(app: *App) void {
+        app.client.cancel();
+        app.checking = false;
+        app.failure = null;
     }
 
     /// Moves a seat on to the next playing piece nobody has.
@@ -92,14 +139,24 @@ pub fn main(init: std.process.Init) !void {
     try art.init();
     defer art.deinit();
 
-    var app: App = .{ .music = .init() };
+    var app: App = .{ .music = .init(), .settings = .load(init.io, init.gpa, init.environ_map) };
     defer app.music.deinit();
+    app.client = .{ .io = init.io, .gpa = init.gpa };
+    defer app.client.cancel();
     while (!rl.windowShouldClose()) {
         try art.useTheme(&themes[app.theme]);
         app.music.update(&themes[app.theme]);
         rl.beginDrawing();
         defer rl.endDrawing();
-        if (app.game) |*g| {
+        if (app.show_settings) {
+            if (drawSettings(&app)) {
+                app.save_failed = false;
+                app.settings.save(init.io, init.gpa, init.environ_map) catch {
+                    app.save_failed = true;
+                };
+                app.show_settings = app.save_failed;
+            }
+        } else if (app.game) |*g| {
             play(&app, g);
         } else {
             var seed: u64 = undefined;
@@ -114,8 +171,7 @@ fn backdrop(theme: *const rules.Theme) void {
     art.wallpaper(.init(0, 0, width, height), 48, rl.fade(rl.getColor(theme.style.ornament), 0.35));
 }
 
-fn setup(app: *App, seed: u64) bool {
-    const theme = &themes[app.theme];
+fn card(theme: *const rules.Theme) void {
     backdrop(theme);
     rl.drawRectangleRounded(.init(135, 32, 1010, 744), 0.06, 12, ui.outline);
     rl.drawRectangleRounded(.init(140, 30, 1000, 736), 0.055, 12, rl.getColor(theme.board));
@@ -125,6 +181,66 @@ fn setup(app: *App, seed: u64) bool {
     ui.textCentered("CITY LANDLORD", 382, 56, 516, 54, ui.outline);
     ui.textCentered("CITY LANDLORD", 382, 51, 516, 54, rl.getColor(0xffe28aff));
     for ([_]f32{ 223, 309, 971, 1057 }, theme.style.icons) |x, which| art.icon(which, .init(x, 85), 60);
+}
+
+fn openSettings(app: *App) void {
+    app.stopAsking();
+    app.editing = null;
+    app.editing_setting = null;
+    app.save_failed = false;
+    app.show_settings = true;
+}
+
+/// Returns true when the player is done.
+fn drawSettings(app: *App) bool {
+    card(&themes[app.theme]);
+    text("AI settings", .{}, 200, 150, 26, ink);
+    text("Computer players ask a System One decision model for every move.", .{}, 200, 190, 18, ink);
+    text("It can run on this computer with Ollama, or on a server.", .{}, 200, 214, 18, ink);
+
+    const s = &app.settings;
+    const fields = [_]struct { [:0]u8, []const u8, []const u8 }{
+        .{ &s.url, "Server URL", "Required. A local Ollama is at http://localhost:11434." },
+        .{ &s.token, "Token", "Leave empty when the server needs none, like a local Ollama." },
+        .{ &s.model, "Model", "Required. For a local Ollama, first run: ollama pull d1:3b" },
+    };
+    for (fields, 0..) |field, i| {
+        const value, const label, const hint = field;
+        const y: f32 = @floatFromInt(262 + i * 110);
+        const editing = app.editing_setting == i;
+        const bounds: rl.Rectangle = .init(200, y + 26, 880, 36);
+        text("{s}", .{label}, 200, y, 20, ink);
+        text("{s}", .{hint}, 200, y + 68, 16, ink);
+        // The token stays hidden unless it is being changed.
+        var hidden: [12:0]u8 = @splat('*');
+        const shown = if (i == 1 and !editing and value[0] != 0) &hidden else value;
+        if (editing) pasteOnMac(value);
+        if (ui.nameBox(bounds, shown, editing)) app.editing_setting = if (editing) null else i;
+    }
+    if (rl.isKeyPressed(.tab)) app.editing_setting = if (app.editing_setting) |i| (i + 1) % fields.len else 0;
+
+    if (app.save_failed) text("The settings could not be saved. They apply until you close the game.", .{}, 200, 615, 18, .red);
+    if (app.save_failed and button(true, 780, 690, 200, "Continue", .{})) {
+        app.show_settings = false;
+    }
+    return styledButton(.primary, true, 540, 690, 200, "Save", .{});
+}
+
+/// Raygui pastes with Ctrl+V only. Command+V replaces the whole value.
+fn pasteOnMac(value: [:0]u8) void {
+    if (!rl.isKeyDown(.left_super) and !rl.isKeyDown(.right_super)) return;
+    if (!rl.isKeyPressed(.v)) return;
+    const clipboard = std.mem.span(@as(?[*:0]const u8, rl.cdef.GetClipboardText()) orelse return);
+    const pasted = std.mem.trim(u8, clipboard, " \r\n\t");
+    if (pasted.len == 0 or pasted.len > value.len) return;
+    for (pasted) |c| if (std.ascii.isControl(c)) return;
+    @memset(value, 0);
+    @memcpy(value[0..pasted.len], pasted);
+}
+
+fn setup(app: *App, seed: u64) bool {
+    const theme = &themes[app.theme];
+    card(theme);
 
     text("Choose a city", .{}, 200, 144, 23, ink);
     for (city_rows, 0..) |row, line| {
@@ -149,8 +265,29 @@ fn setup(app: *App, seed: u64) bool {
     text("Pieces: {s}. Click a piece to change it. Everyone takes turns on this computer.", .{theme.style.pieces.name}, 200, 388, 18, ink);
     for (0..app.count) |i| drawSeat(app, i, @floatFromInt(200 + (i % 2) * 455), @floatFromInt(425 + (i / 2) * 72));
 
+    if (button(true, 880, 330, 200, "AI settings", .{})) openSettings(app);
+    const bots = app.hasBots();
+    const missing = bots and !app.settings.complete();
+    const problem: []const u8 = if (missing) "Computer players need an AI model. Enter its URL and name in AI settings." else app.failure orelse "";
+    if (bots) ui.textFit(problem, 200, 648, 880, 18, .red);
+
     musicButton(&app.music, 200, 690, 200);
-    if (styledButton(.primary, true, 540, 690, 200, "Start game", .{})) app.start(seed);
+    const label = if (app.checking) "Checking the AI..." else "Start game";
+    if (styledButton(.primary, !app.checking and !missing, 540, 690, 200, "{s}", .{label})) {
+        app.failure = null;
+        app.checking = bots;
+        if (!bots) app.start(seed);
+    }
+    if (app.checking) {
+        // Any question will do to see that the model answers.
+        var g: Game = .init(theme, &.{ .{ .name = "A" }, .{ .name = "B" } }, seed);
+        g.me().pos = 1;
+        g.phase = .buy;
+        if (app.decide(&g, &.{ .buy, .decline })) |_| {
+            app.checking = false;
+            app.start(seed);
+        } else if (app.failure != null) app.checking = false;
+    }
     return styledButton(.danger, true, 880, 690, 200, "Quit", .{});
 }
 
@@ -185,7 +322,7 @@ fn play(app: *App, g: *Game) void {
     const hovered = board_view.draw(g, .{ .pieces = pieces, .shown = &app.shown, .picked = picked });
     if (hovered) |sq| if (rl.isMouseButtonPressed(.left)) {
         if (app.trade) |*t| {
-            if (g.tradable(sq, t.to)) t.lots[sq] = !t.lots[sq];
+            if (g.offer == null and g.tradable(sq, t.to)) t.lots[sq] = !t.lots[sq];
         } else app.selected = if (squares[sq].ownable()) sq else null;
     };
 
@@ -253,6 +390,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     musicButton(&app.music, x + half + 10, 744, half);
     if (styledButton(if (app.confirm_quit) .danger else .neutral, true, x, 744, half, "{s}", .{if (app.confirm_quit) "Really quit this game?" else "Quit to menu"})) {
         if (app.confirm_quit) {
+            app.stopAsking();
             app.game = null;
             return;
         }
@@ -265,24 +403,22 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
         ui.textFit(g.me().name, x + 95, actions_y + 55, panel_w - 100, 48, rl.getColor(g.theme.accent));
         return;
     }
-    if (g.offer) |t| {
+    const bot = g.players[rules.bot.decider(g)].bot;
+    if (bot and app.failure != null) return drawFailure(app);
+    if (bot and !walking and app.timer > 0.7) return playBot(app, g);
+    if (g.offer) |t| if (!bot) {
         const sq: u8 = @intCast(std.mem.indexOfScalar(bool, &t.lots, true).?);
         text("{s}, a trade offer for you", .{g.players[t.to].name}, x, actions_y, 24, ink);
         text("{s} pays {s}{d} for {s}", .{ g.me().name, cur, t.cash, g.squareName(sq) }, x, actions_y + 32, 20, ink);
         if (button(true, x, actions_y + 70, half, "Accept", .{})) g.answerOffer(true) else if (button(true, x + half + 10, actions_y + 70, half, "Decline", .{})) g.answerOffer(false);
         return;
-    }
-    if (app.trade != null) return drawTrade(app, g);
+    };
+    if (app.trade != null and g.offer == null) return drawTrade(app, g);
 
-    const bot = g.me().bot;
-    if (bot and !walking and app.timer > 0.7) {
-        app.timer = 0;
-        g.botStep();
-        return;
-    }
     const can_act = !bot and !walking;
-
-    text("{s}'s turn", .{g.me().name}, x, actions_y, 26, ink);
+    if (g.offer) |t| {
+        text("{s} is thinking about the trade", .{g.players[t.to].name}, x, actions_y, 26, ink);
+    } else text("{s}'s turn", .{g.me().name}, x, actions_y, 26, ink);
     if (can_act) {
         const space = rl.isKeyPressed(.space);
         const y = actions_y + 40;
@@ -312,10 +448,34 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
             var to = (g.current + 1) % g.count;
             while (g.players[to].bankrupt) to = (to + 1) % g.count;
             app.trade = .{ .to = to };
+            app.refused = null;
             return;
         }
     }
     if (app.selected) |sq| drawDeed(g, sq, can_act) else text("Click a property to see its details.", .{}, x, 450, 18, ink);
+}
+
+/// Plays the computer player's next move, once the model has picked one.
+fn playBot(app: *App, g: *Game) void {
+    var buf: [rules.bot.max_actions]rules.bot.Action = undefined;
+    const options = rules.bot.actions(g, &buf);
+    const action = if (options.len == 1) options[0] else app.decide(g, options) orelse {
+        const thinker = g.players[rules.bot.decider(g)].name;
+        text("{s} is thinking...", .{thinker}, panel_x, actions_y, 26, ink);
+        return;
+    };
+    app.timer = 0;
+    if (action == .refuse) app.refused = g.offer;
+    if (action == .accept) app.trade = null;
+    rules.bot.apply(g, action);
+}
+
+fn drawFailure(app: *App) void {
+    const half = (panel_w - 10) / 2;
+    text("The AI model did not answer", .{}, panel_x, actions_y, 24, ink);
+    ui.textWrapped(app.failure.?, panel_x, actions_y + 36, panel_w, 18, .blank);
+    if (styledButton(.primary, true, panel_x, actions_y + 100, half, "Try again", .{})) app.failure = null;
+    if (button(true, panel_x + half + 10, actions_y + 100, half, "AI settings", .{})) openSettings(app);
 }
 
 fn drawDeed(g: *Game, sq: u8, can_act: bool) void {
@@ -393,11 +553,11 @@ fn drawTrade(app: *App, g: *Game) void {
 
     const ok = g.canTrade(t.*);
     if (g.players[t.to].bot) {
-        const accepts = ok and g.botAccepts(t.*);
-        if (ok) text("{s} {s}.", .{ g.players[t.to].name, if (accepts) "accepts this deal" else "wants a better deal" }, x, 654, 18, ink);
-        if (button(accepts, x, 686, half, "Make trade", .{})) {
-            g.trade(t.*);
-            app.trade = null;
+        const refused = if (app.refused) |old| std.meta.eql(old, t.*) else false;
+        if (refused) text("{s} refused this deal. Change it to ask again.", .{g.players[t.to].name}, x, 654, 18, ink);
+        if (button(ok and !refused, x, 686, half, "Propose trade", .{})) {
+            g.offer = t.*;
+            app.timer = 0;
             return;
         }
     } else {
@@ -412,6 +572,7 @@ fn drawTrade(app: *App, g: *Game) void {
 }
 
 test {
+    _ = systemone;
     _ = cityscape;
     _ = @import("music.zig");
 }

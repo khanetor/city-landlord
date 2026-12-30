@@ -31,7 +31,26 @@ The activity panel shows only the current turn, with gains, losses and the net c
 that costs you money and you'll hear a short cue. If several cues pile up, the newest take priority.
 Use Audio to mute the soundtrack and cues, or Quit on the start screen to close the game.
 
-- `src/game.zig`: rules and computer players, with no drawing code
+### Computer players
+
+Computer players ask a [System One decision model](https://docs.ollama.com/capabilities/decision) for every move, so a game
+with computer players needs one. The simplest way is [Ollama](https://ollama.com) 0.40.4 or newer on the same computer:
+
+```
+ollama pull d1:3b
+```
+
+The game uses that model at `http://localhost:11434` unless you change it. Open AI settings on the start screen to enter
+another server URL, a token if the server needs one, and the model name. They are saved in `city-landlord/settings.json` in
+your user's settings folder. The token is stored there as plain text, readable only by your user account on macOS and Linux.
+
+The game sends the server the players' names, cash and properties. If the server stops answering during a game, the game waits
+and lets you try again or change the settings.
+
+
+- `src/game.zig`: rules, with no drawing code
+- `src/bot.zig`: the moves a computer player may make, and the question for the model
+- `src/systemone.zig`, `src/settings.zig`: requests to the model, and the saved AI settings
 - `src/board.zig`: prices, rents and cards
 - `src/themes.zig`: cities and country styles
 - `src/main.zig`: the start screen and the side panel
