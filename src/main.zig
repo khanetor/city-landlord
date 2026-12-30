@@ -145,9 +145,7 @@ pub fn main(init: std.process.Init) !void {
     try art.init();
     defer art.deinit();
 
-    var app: App = .{
-        .music = .init(),
-    };
+    var app: App = .{ .music = .init() };
     app.settings = Settings.load(init.io, init.gpa, init.environ_map) catch blk: {
         app.failure = "Your saved AI settings could not be read. Check AI settings before you start.";
         break :blk .{};
@@ -601,6 +599,7 @@ fn drawTrade(app: *App, g: *Game) void {
 
 test {
     _ = systemone;
+    _ = @import("settings.zig");
     _ = cityscape;
     _ = @import("music.zig");
 }
