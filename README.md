@@ -27,6 +27,7 @@ click the piece to change it, and choose Human or Computer. The pieces depend on
 Chinese zodiac. Everyone takes turns on the same computer.
 
 Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
+The activity panel shows money gained or spent on each event and the active player's net change this turn.
 Use the Music button to mute or unmute the soundtrack. Use Quit on the start screen to close the game.
 
 - `src/game.zig`: rules and computer players, with no drawing code
