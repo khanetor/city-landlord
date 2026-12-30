@@ -28,7 +28,6 @@ jobs:
           zig build -Doptimize=safe -Dcpu=baseline --prefix out/linux-x86_64
           zig build -Doptimize=safe -Dtarget=x86_64-windows --prefix out/windows-x86_64
           zig build -Doptimize=safe -Dtarget=aarch64-macos --prefix out/macos-apple-silicon
-          zig build -Doptimize=safe -Dtarget=x86_64-macos --prefix out/macos-intel
       - name: Package
         run: |
           mkdir dist
@@ -36,10 +35,7 @@ jobs:
             name=city-landlord-$(basename "$dir")
             mv "$dir/bin" "$name"
             rm -f "$name"/*.pdb
-            cp LICENSE src/assets/FiraSans-OFL.txt "$name"
-            for notice in PHOTO-CREDITS.md src/assets/NotoEmoji-LICENSE.txt; do
-              if [ -f "$notice" ]; then cp "$notice" "$name"; fi
-            done
+            cp LICENSE src/assets/FiraSans-OFL.txt src/assets/NotoEmoji-LICENSE.txt "$name"
             case $name in
               *windows*) zip -r "dist/$name.zip" "$name" ;;
               *) tar -czf "dist/$name.tar.gz" "$name" ;;

@@ -1,23 +1,18 @@
-//! Icons, country patterns and street photos.
+//! Icons and country patterns.
 
-const std = @import("std");
 const rl = @import("raylib");
 const rules = @import("rules");
 const ui = @import("ui.zig");
 const icon_list = rules.icons;
 
 pub const Icon = icon_list.Icon;
-pub const avatar_count = icon_list.avatar_count;
 
 const icon_cell = 128;
 const pattern_cell = 64;
-const photo_w = 320;
-const photo_h = 240;
-const photo_columns = 5;
 
 var icons: rl.Texture2D = undefined;
 var patterns: rl.Image = undefined;
-var themed: ?struct { theme: *const rules.Theme, pattern: rl.Texture2D, photos: rl.Texture2D } = null;
+var themed: ?struct { theme: *const rules.Theme, pattern: rl.Texture2D } = null;
 
 pub fn init() !void {
     const sheet = try rl.loadImageFromMemory(".png", @embedFile("assets/icons.png"));
@@ -40,27 +35,19 @@ fn smoothTexture(image: rl.Image) !rl.Texture2D {
 }
 
 fn unloadTheme() void {
-    if (themed) |t| {
-        rl.unloadTexture(t.pattern);
-        rl.unloadTexture(t.photos);
-    }
+    if (themed) |t| rl.unloadTexture(t.pattern);
     themed = null;
 }
 
-/// `wallpaper` and `photo` draw the most recently used theme.
+/// `wallpaper` draws the most recently used theme.
 pub fn useTheme(theme: *const rules.Theme) !void {
     if (themed) |t| if (t.theme == theme) return;
-    const x: f32 = @floatFromInt(@as(u32, theme.style.pattern) * pattern_cell);
+    const x: f32 = @floatFromInt(@as(u32, @backingInt(theme.style.pattern)) * pattern_cell);
     const cropped = rl.imageFromImage(patterns, .init(x, 0, pattern_cell, pattern_cell));
     defer rl.unloadImage(cropped);
-    const sheet = try rl.loadImageFromMemory(".jpg", theme.photos);
-    defer rl.unloadImage(sheet);
-
     const pattern = try smoothTexture(cropped);
-    errdefer rl.unloadTexture(pattern);
-    const photos = try smoothTexture(sheet);
     unloadTheme();
-    themed = .{ .theme = theme, .pattern = pattern, .photos = photos };
+    themed = .{ .theme = theme, .pattern = pattern };
 }
 
 pub fn icon(which: Icon, center: rl.Vector2, size: f32) void {
@@ -80,22 +67,10 @@ pub fn wallpaper(r: rl.Rectangle, tile_size: f32, color: rl.Color) void {
     rl.drawTexturePro(themed.?.pattern, .init(0, 0, r.width * scale, r.height * scale), r, .init(0, 0), 0, color);
 }
 
-/// Fills `r` with the middle of a street's photo.
-pub fn photo(street: u8, r: rl.Rectangle) void {
-    const scale = @min(photo_w / r.width, photo_h / r.height);
-    // One pixel is trimmed so neighbours on the sheet do not bleed in.
-    const w = r.width * scale - 2;
-    const h = r.height * scale - 2;
-    const left: f32 = @floatFromInt(@as(u32, street % photo_columns) * photo_w);
-    const top: f32 = @floatFromInt(@as(u32, street / photo_columns) * photo_h);
-    const source: rl.Rectangle = .init(left + (photo_w - w) / 2, top + (photo_h - h) / 2, w, h);
-    rl.drawTexturePro(themed.?.photos, source, r, .init(0, 0), 0, .white);
-}
-
-/// A pewter playing piece on a disc in the player's colour.
-pub fn token(player: usize, avatar: Icon, center: rl.Vector2, radius: f32) void {
+/// A playing piece on a disc in the player's colour.
+pub fn token(player: usize, piece: Icon, center: rl.Vector2, radius: f32) void {
     rl.drawCircleV(center, radius + 1, .white);
     rl.drawCircleV(center, radius, ui.player_colors[player]);
     rl.drawCircleV(center, radius * 0.84, .init(240, 242, 246, 255));
-    icon(avatar, center, radius * 1.4);
+    icon(piece, center, radius * 1.4);
 }

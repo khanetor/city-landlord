@@ -1,5 +1,5 @@
-The icons in icons.png come from Noto Emoji, https://github.com/googlefonts/noto-emoji. The playing pieces were
-turned grey. Its README licenses image resources under the Apache License, Version 2.0:
+The icons in icons.png come from Noto Emoji, https://github.com/googlefonts/noto-emoji. Its README
+licenses image resources under the Apache License, Version 2.0:
 
 Copyright 2013 Google, Inc. All Rights Reserved.
 

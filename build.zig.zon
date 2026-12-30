@@ -1,6 +1,6 @@
 .{
     .name = .city_landlord,
-    .version = "0.2.0",
+    .version = "0.3.0",
     .fingerprint = 0x719e909e415570e2,
     .minimum_zig_version = "0.17.1",
     .dependencies = .{

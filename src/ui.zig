@@ -6,6 +6,7 @@ const rg = @import("raygui");
 const rules = @import("rules");
 
 pub const ink: rl.Color = .init(30, 30, 36, 255);
+pub const outline: rl.Color = .init(36, 46, 71, 255);
 pub const group_colors = [8]rl.Color{
     .init(140, 84, 56, 255),  .init(150, 210, 240, 255),
     .init(214, 60, 146, 255), .init(242, 146, 32, 255),
@@ -39,8 +40,9 @@ pub fn init() !void {
     rg.setFont(font);
     rg.setStyle(.default, .text_size, 18);
     rg.setStyle(.default, .text_spacing, 0);
-    // raygui's default grey text on grey buttons looks disabled.
-    rg.setStyle(.default, .base_color_normal, @bitCast(@as(u32, 0xFFFFFFFF)));
+    rg.setStyle(.textbox, .border_width, 0);
+    rg.setStyle(.textbox, .text_padding, 10);
+    rg.setStyle(.textbox, .base_color_pressed, 0);
     rg.setStyle(.default, .text_color_normal, @bitCast(@as(u32, 0x1E1E24FF)));
     rg.setStyle(.default, .text_color_focused, @bitCast(@as(u32, 0x1E1E24FF)));
     rg.setStyle(.default, .text_color_pressed, @bitCast(@as(u32, 0x1E1E24FF)));
@@ -98,10 +100,71 @@ pub fn textWrapped(s: []const u8, x: f32, top: f32, w: f32, max_size: f32, plate
     }
 }
 
+fn buttonLabel(label: [:0]const u8, face: rl.Rectangle, color: rl.Color) void {
+    var min: rl.Vector2 = .init(std.math.inf(f32), std.math.inf(f32));
+    var max: rl.Vector2 = .init(-std.math.inf(f32), -std.math.inf(f32));
+    var pen: f32 = 0;
+    var rest = label;
+    while (rest.len != 0) {
+        var bytes: i32 = 0;
+        const cp = rl.getCodepointNext(rest, &bytes);
+        rest = rest[@intCast(bytes)..];
+        const glyph = rl.getGlyphInfo(font, cp);
+        const rect = rl.getGlyphAtlasRec(font, cp);
+        if (cp != ' ' and cp != '\t') {
+            const left = pen + @as(f32, @floatFromInt(glyph.offsetX));
+            const top: f32 = @floatFromInt(glyph.offsetY);
+            min = .init(@min(min.x, left), @min(min.y, top));
+            max = .init(@max(max.x, left + rect.width), @max(max.y, top + rect.height));
+        }
+        pen += if (glyph.advanceX == 0) rect.width else @floatFromInt(glyph.advanceX);
+    }
+    if (max.x <= min.x or max.y <= min.y) return;
+
+    const scale = @min(18 / @as(f32, @floatFromInt(font.baseSize)), @min(
+        (face.width - 10) / (max.x - min.x),
+        (face.height - 8) / (max.y - min.y),
+    ));
+    rl.drawTextEx(font, label, .init(
+        face.x + face.width / 2 - (min.x + max.x) * scale / 2,
+        face.y + face.height / 2 - (min.y + max.y) * scale / 2,
+    ), scale * @as(f32, @floatFromInt(font.baseSize)), 0, color);
+}
+
+pub const ButtonTone = enum { neutral, selected, primary, danger };
+
 pub fn button(enabled: bool, x: f32, y: f32, w: f32, comptime fmt: []const u8, args: anytype) bool {
+    return styledButton(.neutral, enabled, x, y, w, fmt, args);
+}
+
+pub fn styledButton(tone: ButtonTone, enabled: bool, x: f32, y: f32, w: f32, comptime fmt: []const u8, args: anytype) bool {
     var buf: [96]u8 = undefined;
-    const s = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return false;
-    if (!enabled) rg.disable();
-    defer rg.enable();
-    return rg.button(.init(x, y, w, 36), s);
+    const label = std.fmt.bufPrintSentinel(&buf, fmt, args, 0) catch return false;
+    const bounds: rl.Rectangle = .init(x, y, w, 36);
+    const hover = enabled and rl.checkCollisionPointRec(rl.getMousePosition(), bounds);
+    const offset: f32 = if (hover and rl.isMouseButtonDown(.left)) 3 else 0;
+    const colors: [2]u32 = if (!enabled) .{ 0xdbdee5ff, 0xaeb6c6ff } else switch (tone) {
+        .neutral => .{ 0xfff4dfff, 0xcdb787ff },
+        .selected => .{ 0x8ce7f6ff, 0x4199c3ff },
+        .primary => .{ 0xffd45dff, 0xc9872dff },
+        .danger => .{ 0xffb1a2ff, 0xd37470ff },
+    };
+    const edge = if (enabled) outline else rl.getColor(0x7a869fff);
+    const face = rl.getColor(colors[0]);
+    const light = if (hover) rl.colorLerp(face, .white, 0.25) else face;
+
+    rl.drawRectangleRounded(bounds, 0.45, 8, edge);
+    rl.drawRectangleRounded(.init(x + 2, y + 4, w - 4, 30), 0.43, 8, rl.getColor(colors[1]));
+    const face_rect: rl.Rectangle = .init(x + 2, y + 2 + offset, w - 4, 29);
+    rl.drawRectangleRounded(face_rect, 0.43, 8, light);
+    if (enabled) rl.drawRectangleRounded(.init(x + 10, y + 4 + offset, w - 20, 3), 1, 6, rl.fade(.white, 0.45));
+    buttonLabel(label, face_rect, if (enabled) ink else rl.getColor(0x4b5362ff));
+
+    return hover and rl.isMouseButtonReleased(.left);
+}
+
+pub fn nameBox(bounds: rl.Rectangle, name: [:0]u8, editing: bool) bool {
+    rl.drawRectangleRounded(bounds, 0.45, 8, if (editing) rl.getColor(0x2876a3ff) else outline);
+    rl.drawRectangleRounded(.init(bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4), 0.45, 8, .ray_white);
+    return rg.textBox(bounds, name, editing);
 }

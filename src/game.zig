@@ -46,10 +46,17 @@ pub const Trade = struct {
 pub const Line = struct {
     buf: [160]u8 = undefined,
     len: usize = 0,
+    cash_change: i32 = 0,
+    move_count: usize = 0,
 
     pub fn text(l: *const Line) []const u8 {
         return l.buf[0..l.len];
     }
+};
+
+const Move = struct {
+    square: u8,
+    kind: enum { forward, backward, jump },
 };
 
 const Deck = struct {
@@ -67,6 +74,7 @@ pub const Game = struct {
     players: [max_players]Player = @splat(.{}),
     count: u8,
     current: u8 = 0,
+    turn_opening_cash: i32 = 0,
     phase: Phase = .roll,
     lots: [40]Lot = @splat(.{}),
     dice: [2]u8 = .{ 1, 1 },
@@ -80,6 +88,9 @@ pub const Game = struct {
     prng: std.Random.DefaultPrng,
     /// Oldest line first.
     log: [12]Line = @splat(.{}),
+    log_revision: usize = 0,
+    moves: [4]Move = undefined,
+    move_count: usize = 0,
 
     pub fn init(theme: *const Theme, seats: []const Seat, seed: u64) Game {
         assert(seats.len >= 2 and seats.len <= max_players);
@@ -87,7 +98,7 @@ pub const Game = struct {
         for (seats, 0..) |seat, i| g.players[i] = .{ .name = seat.name, .bot = seat.bot };
         g.prng.random().shuffle(u8, &g.surprise.order);
         g.prng.random().shuffle(u8, &g.fund.order);
-        g.say("Welcome to {s}!", .{theme.name});
+        g.turn_opening_cash = g.me().cash;
         return g;
     }
 
@@ -111,10 +122,27 @@ pub const Game = struct {
         };
     }
 
+    pub fn turnCashChange(g: *const Game) i32 {
+        return g.players[g.current].cash - g.turn_opening_cash;
+    }
+
     fn say(g: *Game, comptime fmt: []const u8, args: anytype) void {
+        g.sayCash(0, fmt, args);
+    }
+
+    fn sayCash(g: *Game, change: i32, comptime fmt: []const u8, args: anytype) void {
         std.mem.copyForwards(Line, g.log[0 .. g.log.len - 1], g.log[1..]);
         const line = &g.log[g.log.len - 1];
         line.len = (std.fmt.bufPrint(&line.buf, fmt, args) catch unreachable).len;
+        line.cash_change = change;
+        line.move_count = g.move_count;
+        g.log_revision += 1;
+    }
+
+    /// Recent events after a revision from this game. Cash changes are from the acting player's perspective.
+    pub fn activitySince(g: *const Game, revision: usize) []const Line {
+        const count = @min(g.log_revision -| revision, g.log.len);
+        return g.log[g.log.len - count ..];
     }
 
     // Turn flow
@@ -130,6 +158,7 @@ pub const Game = struct {
 
     fn play(g: *Game, a: u8, b: u8) void {
         assert(g.canRoll());
+        g.move_count = 0;
         g.dice = .{ a, b };
         const p = g.me();
         if (p.jail_turn > 0) {
@@ -142,7 +171,7 @@ pub const Game = struct {
                 g.phase = .done;
                 return;
             } else {
-                g.say("{s} pays {s}{d} to leave jail", .{ p.name, g.theme.currency, jail_fine });
+                g.sayCash(-jail_fine, "{s} pays a jail fine", .{p.name});
                 g.pay(jail_fine, null);
             }
             p.jail_turn = 0;
@@ -167,15 +196,23 @@ pub const Game = struct {
     fn moveTo(g: *Game, sq: u8) void {
         const p = g.me();
         if (sq < p.pos) {
+            g.recordMove(.{ .square = 0, .kind = .forward });
             p.cash += salary;
-            g.say("{s} passes Start and collects {s}{d}", .{ g.me().name, g.theme.currency, salary });
+            g.sayCash(salary, "{s} collects salary at Start", .{p.name});
         }
-        p.pos = sq;
+        g.recordMove(.{ .square = sq, .kind = .forward });
+    }
+
+    fn recordMove(g: *Game, move: Move) void {
+        if (g.me().pos == move.square) return;
+        g.me().pos = move.square;
+        g.moves[g.move_count] = move;
+        g.move_count += 1;
     }
 
     fn goToJail(g: *Game) void {
         const p = g.me();
-        p.pos = board.jail;
+        g.recordMove(.{ .square = board.jail, .kind = .jump });
         p.jail_turn = 1;
         g.doubles = 0;
         g.phase = .done;
@@ -205,12 +242,12 @@ pub const Game = struct {
                 if (owner != g.current and !g.lots[sq].mortgaged) {
                     const due = g.rent(sq, boosted);
                     g.pay(due, owner);
-                    g.say("{s} pays {s} {s}{d} rent", .{ g.me().name, g.players[owner].name, g.theme.currency, due });
+                    g.sayCash(-due, "{s} pays rent to {s}", .{ g.me().name, g.players[owner].name });
                 }
             },
             .tax => {
                 g.pay(s.price, null);
-                g.say("{s} pays {s}{d} tax", .{ g.me().name, g.theme.currency, s.price });
+                g.sayCash(-s.price, "{s} pays {s}", .{ g.me().name, g.squareName(sq) });
             },
             .surprise => return g.apply("Surprise", g.surprise.draw(&board.surprise)),
             .fund => return g.apply("City Fund", g.fund.draw(&board.fund)),
@@ -221,7 +258,6 @@ pub const Game = struct {
     }
 
     fn apply(g: *Game, deck: []const u8, card: board.Card) void {
-        const cur = g.theme.currency;
         const p = g.me();
         switch (card.effect) {
             .go_to => |sq| {
@@ -238,22 +274,19 @@ pub const Game = struct {
             },
             .back => |n| {
                 g.say("{s}: {s}", .{ deck, card.text });
-                p.pos -= n;
+                g.recordMove(.{ .square = p.pos - n, .kind = .backward });
                 return g.land(false);
             },
-            .cash => |amount| if (amount >= 0) {
-                g.say("{s}: {s}. Collect {s}{d}", .{ deck, card.text, cur, amount });
-                p.cash += amount;
-            } else {
-                g.say("{s}: {s}. Pay {s}{d}", .{ deck, card.text, cur, -amount });
-                g.pay(-amount, null);
+            .cash => |amount| {
+                if (amount >= 0) p.cash += amount else g.pay(-amount, null);
+                g.sayCash(amount, "{s}: {s}", .{ deck, card.text });
             },
             .repairs => |cost| {
                 var due: i32 = 0;
                 for (g.lots) |lot| if (lot.owner == g.current) {
                     due += if (lot.houses == hotel) cost[1] else cost[0] * lot.houses;
                 };
-                g.say("{s}: {s}. Pay {s}{d}", .{ deck, card.text, cur, due });
+                g.sayCash(-due, "{s}: {s}", .{ deck, card.text });
                 g.pay(due, null);
             },
             .jail => {
@@ -276,7 +309,7 @@ pub const Game = struct {
         assert(g.canPayFine());
         g.pay(jail_fine, null);
         g.me().jail_turn = 0;
-        g.say("{s} pays {s}{d} to leave jail", .{ g.me().name, g.theme.currency, jail_fine });
+        g.sayCash(-jail_fine, "{s} pays a jail fine", .{g.me().name});
     }
 
     pub fn canUseJailCard(g: *Game) bool {
@@ -299,7 +332,7 @@ pub const Game = struct {
         const sq = g.me().pos;
         g.pay(squares[sq].price, null);
         g.lots[sq].owner = g.current;
-        g.say("{s} buys {s}", .{ g.me().name, g.squareName(sq) });
+        g.sayCash(-squares[sq].price, "{s} buys {s}", .{ g.me().name, g.squareName(sq) });
         g.settle();
     }
 
@@ -319,9 +352,12 @@ pub const Game = struct {
 
     fn nextPlayer(g: *Game) void {
         g.doubles = 0;
+        g.move_count = 0;
         g.phase = .roll;
         g.current = (g.current + 1) % g.count;
         while (g.me().bankrupt) g.current = (g.current + 1) % g.count;
+        g.turn_opening_cash = g.me().cash;
+        g.log = @splat(.{});
     }
 
     /// Only allowed once selling and mortgaging everything would not clear the debt.
@@ -349,7 +385,6 @@ pub const Game = struct {
             g.players[c].jail_cards += p.jail_cards;
         }
         p.* = .{ .name = p.name, .bot = p.bot, .cash = 0, .pos = p.pos, .bankrupt = true };
-        g.say("{s} is bankrupt", .{g.me().name});
         g.nextPlayer();
 
         var alive: u8 = 0;
@@ -417,7 +452,7 @@ pub const Game = struct {
         g.me().cash -= squares[sq].house_cost;
         g.lots[sq].houses += 1;
         const what = if (g.lots[sq].houses == hotel) "hotel" else "house";
-        g.say("{s} builds a {s} on {s}", .{ g.me().name, what, g.squareName(sq) });
+        g.sayCash(-squares[sq].house_cost, "{s} builds a {s} on {s}", .{ g.me().name, what, g.squareName(sq) });
     }
 
     pub fn canSell(g: *Game, sq: u8) bool {
@@ -433,7 +468,7 @@ pub const Game = struct {
         assert(g.canSell(sq));
         g.me().cash += @divExact(squares[sq].house_cost, 2);
         g.lots[sq].houses -= 1;
-        g.say("{s} sells a building on {s}", .{ g.me().name, g.squareName(sq) });
+        g.sayCash(@divExact(squares[sq].house_cost, 2), "{s} sells a building on {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     pub fn canMortgage(g: *Game, sq: u8) bool {
@@ -444,7 +479,7 @@ pub const Game = struct {
         assert(g.canMortgage(sq));
         g.me().cash += @divExact(squares[sq].price, 2);
         g.lots[sq].mortgaged = true;
-        g.say("{s} mortgages {s}", .{ g.me().name, g.squareName(sq) });
+        g.sayCash(@divExact(squares[sq].price, 2), "{s} mortgages {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     /// The mortgage value plus 10% interest.
@@ -460,7 +495,7 @@ pub const Game = struct {
         assert(g.canRedeem(sq));
         g.me().cash -= redeemCost(sq);
         g.lots[sq].mortgaged = false;
-        g.say("{s} pays off the mortgage on {s}", .{ g.me().name, g.squareName(sq) });
+        g.sayCash(-redeemCost(sq), "{s} pays off the mortgage on {s}", .{ g.me().name, g.squareName(sq) });
     }
 
     // Trading
@@ -489,7 +524,11 @@ pub const Game = struct {
         for (&g.lots, t.lots) |*lot, selected| {
             if (selected) lot.owner = if (lot.owner == g.current) t.to else g.current;
         }
-        g.say("{s} and {s} make a trade", .{ g.me().name, g.players[t.to].name });
+        if (t.cash == 0) {
+            g.say("{s} and {s} make a trade", .{ g.me().name, g.players[t.to].name });
+        } else {
+            g.sayCash(-t.cash, "{s} {s} {s} in a trade", .{ g.me().name, if (t.cash > 0) "pays" else "receives cash from", g.players[t.to].name });
+        }
     }
 
     fn worth(g: *const Game, player: u8) i32 {
@@ -571,6 +610,57 @@ fn testGame() Game {
     return .init(&themes[0], &.{ .{ .name = "Ann" }, .{ .name = "Bo" }, .{ .name = "Cy" } }, 1);
 }
 
+test "income tax shows in the log and in the turn's cash change" {
+    var g = testGame();
+    g.play(2, 2);
+    const line = g.log[g.log.len - 1];
+    try std.testing.expectEqualStrings("Ann pays Income Tax", line.text());
+    try expectEqual(-200, line.cash_change);
+    try expectEqual(-200, g.turnCashChange());
+    g.play(1, 4);
+    try std.testing.expectEqualStrings("Ann pays Income Tax", g.log[g.log.len - 2].text());
+    g.decline();
+    g.endTurn();
+    try expectEqual(0, g.turnCashChange());
+    for (g.log) |entry| {
+        try expectEqual(0, entry.len);
+        try expectEqual(0, entry.cash_change);
+    }
+}
+
+test "passing Start and landing on tax records both cash events" {
+    var g = testGame();
+    g.me().pos = 39;
+    const before = g.log_revision;
+    g.play(2, 3);
+    const entries = g.activitySince(before);
+    try expectEqual(3, entries.len);
+    try expectEqual(200, entries[0].cash_change);
+    try expectEqual(-200, entries[2].cash_change);
+    try expectEqual(0, g.moves[entries[0].move_count - 1].square);
+    try expectEqual(4, g.moves[entries[2].move_count - 1].square);
+    try expectEqual(0, g.turnCashChange());
+    try expectEqual(0, g.activitySince(g.log_revision).len);
+}
+
+test "advance and back cards record the actual direction" {
+    var g = testGame();
+    for (board.surprise, 0..) |card, i| {
+        if (card.effect == .go_to and card.effect.go_to == 39) g.surprise.order[0] = @intCast(i);
+        if (card.effect == .back) g.surprise.order[1] = @intCast(i);
+    }
+    g.play(1, 6);
+    try expectEqual(2, g.move_count);
+    try expectEqual(Move{ .square = 7, .kind = .forward }, g.moves[0]);
+    try expectEqual(Move{ .square = 39, .kind = .forward }, g.moves[1]);
+    g.decline();
+    g.endTurn();
+    g.me().pos = 34;
+    g.play(1, 1);
+    try expectEqual(36, g.moves[0].square);
+    try expectEqual(Move{ .square = 33, .kind = .backward }, g.moves[1]);
+}
+
 test "buying, group rent and houses" {
     var g = testGame();
     g.play(1, 2);
@@ -595,7 +685,8 @@ test "messages use the players' names" {
     var g = testGame();
     g.lots[3].owner = 1;
     g.play(1, 2);
-    try std.testing.expectEqualStrings("Ann pays Bo ₫4 rent", g.log[g.log.len - 1].text());
+    try std.testing.expectEqualStrings("Ann pays rent to Bo", g.log[g.log.len - 1].text());
+    try expectEqual(-4, g.log[g.log.len - 1].cash_change);
 }
 
 test "station and utility rent" {

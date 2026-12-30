@@ -5,6 +5,7 @@ const rl = @import("raylib");
 const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
+const cityscape = @import("cityscape.zig");
 
 const Game = rules.Game;
 const squares = rules.board.squares;
@@ -19,7 +20,7 @@ const plate: rl.Color = .init(255, 255, 255, 215);
 const hotel_red: rl.Color = .init(210, 30, 40, 255);
 
 pub const View = struct {
-    avatars: []const art.Icon,
+    pieces: [rules.max_players]art.Icon,
     /// Where each piece stands while it walks to its real square.
     shown: []const u8,
     picked: [40]bool,
@@ -103,7 +104,7 @@ fn drawSquare(g: *const Game, sq: u8, r: rl.Rectangle) void {
     const icon_size: f32 = if (c.width > c.height) 34 else 42;
     switch (s.kind) {
         .street => {
-            art.photo(s.index, c);
+            cityscape.draw(g.theme, s.index, .init(c.x + 2, c.y + 24, c.width - 4, c.height - 39));
             drawBar(barRect(sq, r), s.group, g.lots[sq].houses);
         },
         .station => art.icon(stationIcon(g.squareName(sq)), center, icon_size),
@@ -157,6 +158,7 @@ fn stationIcon(name: []const u8) art.Icon {
     const kinds = [_]struct { []const u8, art.Icon }{
         .{ "Airport", .plane }, .{ "Metro", .metro },   .{ "Terminal", .bus },
         .{ "Dock", .ferry },    .{ "Harbour", .ferry }, .{ "Wharf", .ferry },
+        .{ "Ferry", .ferry },   .{ "Subway", .metro },
     };
     for (kinds) |kind| if (std.mem.endsWith(u8, name, kind[0])) return kind[1];
     return .train;
@@ -235,7 +237,7 @@ fn drawTokenGroup(g: *const Game, view: View, sq: u8, jailed: bool, area: rl.Rec
         const dx = @as(f32, @floatFromInt(i % columns)) - @as(f32, @floatFromInt(in_row - 1)) / 2;
         const dy = @as(f32, @floatFromInt(row)) - @as(f32, @floatFromInt(rows - 1)) / 2;
         const center: rl.Vector2 = .init(area.x + area.width / 2 + dx * cell, area.y + area.height / 2 + dy * cell);
-        art.token(player, view.avatars[player], center, cell / 2 - 1.5);
+        art.token(player, view.pieces[player], center, cell / 2 - 1.5);
     }
 }
 
@@ -263,11 +265,41 @@ fn drawMiddle(g: *const Game) void {
     for (style.icons, 0..) |which, i| art.icon(which, .init(x + 105 + @as(f32, @floatFromInt(i)) * 122, y + 240), 92);
 
     const log = g.log[g.log.len - 9 ..];
-    rl.drawRectangleRounded(.init(x + 40, y + 298, w - 80, 240), 0.06, 8, rl.fade(rl.getColor(g.theme.board), 0.95));
-    for (log, 0..) |line, i| {
-        const top: f32 = @floatFromInt(y + 306 + i * 25);
-        ui.textCentered(line.text(), x + 50, top, w - 100, 19, if (i == log.len - 1) ink else rl.fade(ink, 0.65));
+    rl.drawRectangleRounded(.init(x + 40, y + 298, w - 80, 240), 0.06, 8, rl.getColor(g.theme.board));
+    ui.text("Turn activity", .{}, x + 54, y + 309, 18, ink);
+    const cur = g.theme.currency;
+    const delta = g.turnCashChange();
+    var summary: [96]u8 = undefined;
+    const balance = std.fmt.bufPrint(&summary, "This turn: {s}{d} to {s}{d} ({s}{s}{d})", .{
+        cur, g.turn_opening_cash, cur, g.players[g.current].cash, cashSign(delta), cur, @abs(delta),
+    }) catch unreachable;
+    ui.textCentered(balance, x + 195, y + 309, w - 247, 17, cashColor(delta));
+    rl.drawLine(x + 54, y + 332, x + w - 54, y + 332, rl.fade(ink, 0.22));
+
+    if (log[log.len - 1].len == 0) ui.text("No activity yet.", .{}, x + 54, y + 339, 17, rl.fade(ink, 0.7));
+    var top: f32 = y + 339;
+    for (log) |line| {
+        if (line.len == 0) continue;
+        defer top += 21;
+        const change = line.cash_change;
+        const width: f32 = if (change == 0) w - 108 else w - 225;
+        ui.textFit(line.text(), x + 54, top, width, 17, if (change != 0) ink else rl.fade(ink, 0.7));
+        if (change != 0) {
+            const color = cashColor(change);
+            rl.drawRectangleRounded(.init(x + w - 159, top - 1, 105, 20), 0.5, 6, rl.fade(color, 0.13));
+            var amount: [32]u8 = undefined;
+            const label = std.fmt.bufPrint(&amount, "{s}{s}{d}", .{ cashSign(change), cur, @abs(change) }) catch unreachable;
+            ui.textCentered(label, x + w - 155, top, 97, 16, color);
+        }
     }
+}
+
+fn cashSign(amount: i32) []const u8 {
+    return if (amount < 0) "-" else if (amount > 0) "+" else "";
+}
+
+fn cashColor(amount: i32) rl.Color {
+    return if (amount < 0) rl.getColor(0x9d2637ff) else if (amount > 0) rl.getColor(0x17634bff) else ink;
 }
 
 fn drawDeck(x: f32, y: f32, color: rl.Color, which: art.Icon, name: []const u8) void {
