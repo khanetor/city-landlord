@@ -33,7 +33,7 @@ Use Audio to mute the soundtrack and cues, or Quit on the start screen to close 
 
 ### Computer players
 
-Computer players ask a [System One decision model](https://docs.ollama.com/capabilities/decision) for every move, so a game
+A [System One decision model](https://docs.ollama.com/capabilities/decision) chooses the moves of computer players, so a game
 with computer players needs one. The simplest way is [Ollama](https://ollama.com) 0.40.4 or newer on the same computer:
 
 ```
@@ -41,11 +41,12 @@ ollama pull d1:3b
 ```
 
 The game uses that model at `http://localhost:11434` unless you change it. Open AI settings on the start screen to enter
-another server URL, a token if the server needs one, and the model name. They are saved in `city-landlord/settings.json` in
-your user's settings folder. The token is stored there as plain text, readable only by your user account on macOS and Linux.
+another server URL, a token if the server needs one, and the model name. They are saved in `city-landlord/settings.json`
+under `~/Library/Application Support` on macOS, `~/.config` on Linux and `%APPDATA%` on Windows. The token is stored there as
+plain text, readable only by your user account on macOS and Linux.
 
-The game sends the server the players' names, cash and properties. If the server stops answering during a game, the game waits
-and lets you try again or change the settings.
+The game sends the server everyone's cash and properties, but not the players' names. If the server stops answering during a
+game, the game waits and lets you try again or change the settings.
 
 
 - `src/game.zig`: rules, with no drawing code

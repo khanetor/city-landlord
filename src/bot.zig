@@ -62,7 +62,7 @@ pub fn actions(g: *Game, buf: *[max_actions]Action) []const Action {
             list.appendAssumeCapacity(.decline);
         },
         .done => {
-            // First, because small models favour the last options.
+            // First, because d1:3b tends to choose the last option.
             list.appendAssumeCapacity(.end_turn);
             for (0..40) |i| {
                 const sq: u8 = @intCast(i);
@@ -167,11 +167,11 @@ fn writeState(g: *Game, w: *std.Io.Writer) !void {
         \\Cash earns nothing, but a player who cannot pay a rent has to sell houses at half price or mortgage properties.
         \\
     );
-    try w.print("You have {d} cash. The highest rent you can owe on one roll is {d}.\n", .{ g.players[seat].cash, highestRent(g, seat) });
+    try w.print("You have {d} cash. The highest rent you can owe on one roll is about {d}.\n", .{ g.players[seat].cash, highestRent(g, seat) });
     try writeHoldings(g, seat, "You own", w);
     for (g.players[0..g.count], 0..) |p, i| {
         if (i == seat or p.bankrupt) continue;
-        try w.print("{s} has {d} cash.\n", .{ p.name, p.cash });
+        try w.print("Player {d} has {d} cash.\n", .{ i + 1, p.cash });
         try writeHoldings(g, @intCast(i), "This player owns", w);
     }
 }
@@ -224,7 +224,9 @@ fn describe(g: *Game, action: Action, w: *std.Io.Writer) !void {
     }
     const cash = after.players[decider(g)].cash;
     switch (action) {
-        .roll => try w.writeAll("Stay in jail unless you roll a double. You keep collecting rent and owe none while you wait."),
+        .roll => if (g.me().jail_turn == 3) {
+            try w.print("Roll a last time. Without a double you pay {d} and leave jail anyway.", .{game.jail_fine});
+        } else try w.writeAll("Stay in jail unless you roll a double. You keep collecting rent and owe none while you wait."),
         .use_jail_card => try w.writeAll("Use your free card to leave jail and move this turn."),
         .pay_fine => try w.print("Pay {d} to leave jail and move this turn. You keep {d} cash.", .{ game.jail_fine, cash }),
         .buy => {
@@ -236,7 +238,7 @@ fn describe(g: *Game, action: Action, w: *std.Io.Writer) !void {
             try writeGroupEffect(&after, g.current, s.group, w);
             for (0..g.count) |i| {
                 if (i != g.current and g.groupCount(@intCast(i), s.group) == groupSize(s.group) - 1)
-                    try w.print(" It stops {s} from owning every {s} property.", .{ g.players[i].name, group_names[s.group] });
+                    try w.print(" It stops player {d} from owning every {s} property.", .{ i + 1, group_names[s.group] });
             }
         },
         .decline => try w.print("Do not buy {s}. You keep {d} cash and another player can buy it later.", .{ g.squareName(g.me().pos), cash }),
@@ -256,11 +258,11 @@ fn describe(g: *Game, action: Action, w: *std.Io.Writer) !void {
         .bankrupt => try w.writeAll("Declare bankruptcy."),
         .offer => |t| {
             const sq: u8 = @intCast(std.mem.indexOfScalar(bool, &t.lots, true).?);
-            try w.print("Offer {s} {d} cash for {s} ({s}, list price {d}).", .{
-                g.players[t.to].name, t.cash, g.squareName(sq), group_names[squares[sq].group], squares[sq].price,
-            });
+            try w.print("Offer player {d} {d} cash for", .{ t.to + 1, t.cash });
+            try writeLot(g, sq, w);
+            try w.writeAll(".");
             after.answerOffer(true);
-            try w.print(" If accepted you keep {d} cash.", .{after.me().cash});
+            try w.print(" You keep {d} cash.", .{after.me().cash});
             try writeGroupEffect(&after, g.current, squares[sq].group, w);
         },
         .accept => {
@@ -270,25 +272,37 @@ fn describe(g: *Game, action: Action, w: *std.Io.Writer) !void {
                 try w.print("{s}:", .{label});
                 var any = false;
                 for (t.lots, 0..) |selected, i| if (selected and g.lots[i].owner == from) {
-                    const s = squares[i];
-                    try w.print("{s} {s} ({s}, list price {d})", .{ if (any) "," else "", g.squareName(@intCast(i)), group_names[s.group], s.price });
+                    if (any) try w.writeAll(",");
+                    try writeLot(g, @intCast(i), w);
                     any = true;
                 };
                 if (money > 0) try w.print("{s} {d} cash", .{ if (any) "," else "", money });
                 try w.writeAll(if (any or money > 0) "." else " nothing.");
             }
-            for ([_]u8{ t.to, g.current }) |seat| {
-                for (group_names, 0..) |name, group| {
-                    const size = groupSize(@intCast(group));
-                    if (after.groupCount(seat, @intCast(group)) != size or g.groupCount(seat, @intCast(group)) == size) continue;
-                    if (seat == t.to) {
-                        try w.print(" You then own every {s} property.", .{name});
-                    } else try w.print(" {s} then owns every {s} property.", .{ g.players[seat].name, name });
-                }
+            for (group_names, 0..) |name, group| {
+                if (completes(g, &after, t.to, @intCast(group))) try w.print(" You then own every {s} property.", .{name});
             }
         },
-        .refuse => try w.writeAll("Refuse the trade. Nothing changes hands."),
+        .refuse => {
+            try w.writeAll("Refuse the trade. Nothing changes hands.");
+            // Written as a gain of refusing, because models read a warning under accept as a reason to accept.
+            var accepted = g.*;
+            accepted.answerOffer(true);
+            for (group_names, 0..) |name, group| {
+                if (completes(g, &accepted, g.current, @intCast(group))) try w.print(" It stops player {d} from owning every {s} property.", .{ g.current + 1, name });
+            }
+        },
     }
+}
+
+fn completes(before: *const Game, after: *const Game, seat: u8, group: u8) bool {
+    return after.groupCount(seat, group) == groupSize(group) and before.groupCount(seat, group) < groupSize(group);
+}
+
+fn writeLot(g: *const Game, sq: u8, w: *std.Io.Writer) !void {
+    try w.print(" {s} ({s}, list price {d}", .{ g.squareName(sq), group_names[squares[sq].group], squares[sq].price });
+    if (g.lots[sq].mortgaged) try w.print(", mortgaged, {d} to pay off", .{Game.redeemCost(sq)});
+    try w.writeAll(")");
 }
 
 fn writeGroupEffect(after: *const Game, seat: u8, group: u8, w: *std.Io.Writer) !void {
@@ -302,11 +316,11 @@ fn writeGroupEffect(after: *const Game, seat: u8, group: u8, w: *std.Io.Writer) 
 const themes = @import("themes.zig").all;
 const expect = std.testing.expect;
 
-test "random legal moves never break the rules, and every question fits and maps back to its moves" {
+test "random legal moves never break the rules, and sampled questions fit and map back to their moves" {
     var finished: usize = 0;
     for (0..100) |seed| {
         const count = 2 + seed % 5;
-        const seats: [game.max_players]game.Seat = @splat(.{ .name = "Nguyễn \"Q\"", .bot = true });
+        const seats: [game.max_players]game.Seat = @splat(.{ .name = "Bot", .bot = true });
         var g: Game = .init(&themes[seed % themes.len], seats[0..count], seed);
         var prng: std.Random.DefaultPrng = .init(seed);
         for (0..20_000) |step| {
@@ -334,4 +348,43 @@ test "random legal moves never break the rules, and every question fits and maps
     }
     try expect(finished > 0);
     try std.testing.expectEqual(null, findAction(&.{.roll}, "buy_0"));
+}
+
+fn description(g: *Game, action: Action, buf: []u8) ![]const u8 {
+    var w: std.Io.Writer = .fixed(buf);
+    try describe(g, action, &w);
+    return w.buffered();
+}
+
+test "a trade question tells what changes hands, including mortgages and complete colours" {
+    var buf: [512]u8 = undefined;
+    var g: Game = .init(&themes[0], &.{ .{ .name = "Ann" }, .{ .name = "Bot", .bot = true } }, 1);
+    g.lots[1] = .{ .owner = 0, .mortgaged = true };
+    g.lots[3].owner = 1;
+    g.lots[39].owner = 0;
+    var t: Trade = .{ .to = 1, .cash = -50 };
+    t.lots[1] = true;
+    t.lots[3] = true;
+    t.lots[39] = true;
+    g.offer = t;
+    try expect(decider(&g) == 1);
+    var expected: [512]u8 = undefined;
+    try std.testing.expectEqualStrings(
+        try std.fmt.bufPrint(&expected, "You give: {s} (brown, list price 60), 50 cash. You get: {s} (brown, list price 60, mortgaged, 33 to pay off), {s} (dark blue, list price 400).", .{
+            g.squareName(3), g.squareName(1), g.squareName(39),
+        }),
+        try description(&g, .accept, &buf),
+    );
+    t.lots[3] = false;
+    g.offer = t;
+    try expect(std.mem.endsWith(u8, try description(&g, .accept, &buf), " You then own every brown property."));
+}
+
+test "the last roll in jail is not described as a free stay" {
+    var buf: [512]u8 = undefined;
+    var g: Game = .init(&themes[0], &.{ .{ .name = "Ann" }, .{ .name = "Bo" } }, 1);
+    g.players[0].jail_turn = 2;
+    try expect(std.mem.startsWith(u8, try description(&g, .roll, &buf), "Stay in jail"));
+    g.players[0].jail_turn = 3;
+    try std.testing.expectEqualStrings("Roll a last time. Without a double you pay 50 and leave jail anyway.", try description(&g, .roll, &buf));
 }

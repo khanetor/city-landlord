@@ -119,9 +119,10 @@ pub const Client = struct {
 };
 
 fn writeEndpoint(buf: []u8, url: []const u8) ![]const u8 {
-    var base = std.mem.trimEnd(u8, url, "/");
+    const query = std.mem.indexOfScalar(u8, url, '?') orelse url.len;
+    var base = std.mem.trimEnd(u8, url[0..query], "/");
     for ([_][]const u8{ path, "/v1" }) |end| base = std.mem.cutSuffix(u8, base, end) orelse base;
-    return std.fmt.bufPrint(buf, "{s}" ++ path, .{base});
+    return std.fmt.bufPrint(buf, "{s}" ++ path ++ "{s}", .{ base, url[query..] });
 }
 
 const expectEqualStrings = std.testing.expectEqualStrings;
@@ -131,6 +132,7 @@ test "the API path is added only when it is missing" {
     for ([_][]const u8{ "http://a:1", "http://a:1/", "http://a:1/v1", "http://a:1/v1/systemone" }) |url| {
         try expectEqualStrings("http://a:1/v1/systemone", try writeEndpoint(&buf, url));
     }
+    try expectEqualStrings("http://a:1/v1/systemone?b=/c", try writeEndpoint(&buf, "http://a:1/v1?b=/c"));
 }
 
 test "answers and server errors are read from the reply" {
@@ -179,25 +181,11 @@ test "a request carries the token, and a server that is not there fails instead 
 
     var c: Client = .{ .io = io, .gpa = std.testing.allocator };
     c.body[0..2].* = "{}".*;
+    var serving = try io.concurrent(serveOne, .{ io, &server });
+    defer serving.cancel(io) catch {};
     try c.ask(url, "secret", 2);
-    {
-        var stream = try server.accept(io);
-        defer stream.close(io);
-        var in: [2048]u8 = undefined;
-        var out: [256]u8 = undefined;
-        var reader = stream.reader(io, &in);
-        var writer = stream.writer(io, &out);
-        var http: std.http.Server = .init(&reader.interface, &writer.interface);
-        var request = try http.receiveHead();
-        try expectEqualStrings("/v1/systemone", request.head.target);
-        var headers = request.iterateHeaders();
-        const token = while (headers.next()) |h| {
-            if (std.ascii.eqlIgnoreCase(h.name, "authorization")) break h.value;
-        } else "";
-        try expectEqualStrings("Bearer secret", token);
-        try request.respond("{\"answers\":{\"move\":{\"choice\":\"roll_0\"}}}", .{ .keep_alive = false });
-    }
     try expectEqualStrings("roll_0", (try wait(&c)).choice);
+    try serving.await(io);
 
     // Nobody accepts this one, so it stays unanswered until it is canceled.
     try c.ask(url, "", 2);
@@ -206,6 +194,24 @@ test "a request carries the token, and a server that is not there fails instead 
     server.deinit(io);
     try c.ask(url, "", 2);
     try expectEqualStrings("No server is running at this URL.", (try wait(&c)).failure);
+}
+
+fn serveOne(io: std.Io, server: *std.Io.net.Server) anyerror!void {
+    var stream = try server.accept(io);
+    defer stream.close(io);
+    var in: [2048]u8 = undefined;
+    var out: [256]u8 = undefined;
+    var reader = stream.reader(io, &in);
+    var writer = stream.writer(io, &out);
+    var http: std.http.Server = .init(&reader.interface, &writer.interface);
+    var request = try http.receiveHead();
+    try expectEqualStrings("/v1/systemone", request.head.target);
+    var headers = request.iterateHeaders();
+    const token = while (headers.next()) |h| {
+        if (std.ascii.eqlIgnoreCase(h.name, "authorization")) break h.value;
+    } else "";
+    try expectEqualStrings("Bearer secret", token);
+    try request.respond("{\"answers\":{\"move\":{\"choice\":\"roll_0\"}}}", .{ .keep_alive = false });
 }
 
 fn wait(c: *Client) !Answer {

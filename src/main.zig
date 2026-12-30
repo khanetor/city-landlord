@@ -53,9 +53,12 @@ const App = struct {
     timer: f32 = 0,
     music: Music = .{},
     settings: Settings = .{},
+    /// The settings before the player changed them.
+    old_settings: Settings = .{},
     show_settings: bool = false,
     /// The settings box being typed in.
     editing_setting: ?usize = null,
+    settings_notice: ?[]const u8 = null,
     save_failed: bool = false,
     client: systemone.Client = undefined,
     /// The model is answering a test question before the game starts.
@@ -97,16 +100,19 @@ const App = struct {
         };
     }
 
-    /// Asks the model for a move, and returns it once the answer is there.
-    fn decide(app: *App, g: *Game, options: []const rules.bot.Action) ?rules.bot.Action {
-        if (app.client.pending == null) app.ask(g, options);
-        switch (app.client.poll() orelse return null) {
+    /// Returns the next move. Asks the model when there is a choice, and returns null until it has answered.
+    fn decide(app: *App, g: *Game) ?rules.bot.Action {
+        const answer = if (app.client.pending == null) null else app.client.poll() orelse return null;
+        var buf: [rules.bot.max_actions]rules.bot.Action = undefined;
+        const options = rules.bot.actions(g, &buf);
+        if (options.len == 1) return options[0];
+        if (answer) |a| switch (a) {
             .choice => |key| {
                 if (rules.bot.findAction(options, key)) |action| return action;
                 app.failure = "The model chose a move that is not possible.";
             },
             .failure => |message| app.failure = message,
-        }
+        } else app.ask(g, options);
         return null;
     }
 
@@ -139,7 +145,13 @@ pub fn main(init: std.process.Init) !void {
     try art.init();
     defer art.deinit();
 
-    var app: App = .{ .music = .init(), .settings = .load(init.io, init.gpa, init.environ_map) };
+    var app: App = .{
+        .music = .init(),
+    };
+    app.settings = Settings.load(init.io, init.gpa, init.environ_map) catch blk: {
+        app.failure = "Your saved AI settings could not be read. Check AI settings before you start.";
+        break :blk .{};
+    };
     defer app.music.deinit();
     app.client = .{ .io = init.io, .gpa = init.gpa };
     defer app.client.cancel();
@@ -149,13 +161,7 @@ pub fn main(init: std.process.Init) !void {
         rl.beginDrawing();
         defer rl.endDrawing();
         if (app.show_settings) {
-            if (drawSettings(&app)) {
-                app.save_failed = false;
-                app.settings.save(init.io, init.gpa, init.environ_map) catch {
-                    app.save_failed = true;
-                };
-                app.show_settings = app.save_failed;
-            }
+            if (drawSettings(&app)) saveSettings(&app, init);
         } else if (app.game) |*g| {
             play(&app, g);
         } else {
@@ -187,15 +193,31 @@ fn openSettings(app: *App) void {
     app.stopAsking();
     app.editing = null;
     app.editing_setting = null;
+    app.settings_notice = null;
     app.save_failed = false;
+    app.old_settings = app.settings;
     app.show_settings = true;
+}
+
+fn saveSettings(app: *App, init: std.process.Init) void {
+    if (app.settings.dropOldToken(&app.old_settings)) {
+        app.old_settings = app.settings;
+        app.settings_notice = "The old token was removed because the URL changed. Enter a token if this server needs one.";
+        return;
+    }
+    app.settings.save(init.io, init.gpa, init.environ_map) catch {
+        app.save_failed = true;
+        app.settings_notice = "The settings could not be saved. They apply until you close the game.";
+        return;
+    };
+    app.show_settings = false;
 }
 
 /// Returns true when the player is done.
 fn drawSettings(app: *App) bool {
     card(&themes[app.theme]);
     text("AI settings", .{}, 200, 150, 26, ink);
-    text("Computer players ask a System One decision model for every move.", .{}, 200, 190, 18, ink);
+    text("Computer players let a System One decision model choose their moves.", .{}, 200, 190, 18, ink);
     text("It can run on this computer with Ollama, or on a server.", .{}, 200, 214, 18, ink);
 
     const s = &app.settings;
@@ -214,28 +236,35 @@ fn drawSettings(app: *App) bool {
         // The token stays hidden unless it is being changed.
         var hidden: [12:0]u8 = @splat('*');
         const shown = if (i == 1 and !editing and value[0] != 0) &hidden else value;
-        if (editing) pasteOnMac(value);
-        if (ui.nameBox(bounds, shown, editing)) app.editing_setting = if (editing) null else i;
+        const pasting = editing and pasteKey();
+        if (pasting) app.settings_notice = paste(value);
+        // Without the paste key the box would add the same text again.
+        if (ui.nameBox(bounds, shown, editing and !pasting) and !pasting) app.editing_setting = if (editing) null else i;
     }
     if (rl.isKeyPressed(.tab)) app.editing_setting = if (app.editing_setting) |i| (i + 1) % fields.len else 0;
 
-    if (app.save_failed) text("The settings could not be saved. They apply until you close the game.", .{}, 200, 615, 18, .red);
-    if (app.save_failed and button(true, 780, 690, 200, "Continue", .{})) {
-        app.show_settings = false;
-    }
+    const exposed: ?[]const u8 = if (s.tokenExposed()) "Others on the network could read this token. Use an https:// URL if the server has one." else null;
+    if (app.settings_notice orelse exposed) |notice| ui.textFit(notice, 200, 610, 880, 18, .red);
+    if (app.save_failed and button(true, 880, 690, 200, "Continue", .{})) app.show_settings = false;
     return styledButton(.primary, true, 540, 690, 200, "Save", .{});
 }
 
-/// Raygui pastes with Ctrl+V only. Command+V replaces the whole value.
-fn pasteOnMac(value: [:0]u8) void {
-    if (!rl.isKeyDown(.left_super) and !rl.isKeyDown(.right_super)) return;
-    if (!rl.isKeyPressed(.v)) return;
-    const clipboard = std.mem.span(@as(?[*:0]const u8, rl.cdef.GetClipboardText()) orelse return);
+fn pasteKey() bool {
+    if (!rl.isKeyPressed(.v)) return false;
+    for ([_]rl.KeyboardKey{ .left_super, .right_super, .left_control, .right_control }) |key| if (rl.isKeyDown(key)) return true;
+    return false;
+}
+
+/// Replaces the whole value with the clipboard. Returns why it did not.
+fn paste(value: [:0]u8) ?[]const u8 {
+    const clipboard = std.mem.span(@as(?[*:0]const u8, rl.cdef.GetClipboardText()) orelse return "The clipboard has no text.");
     const pasted = std.mem.trim(u8, clipboard, " \r\n\t");
-    if (pasted.len == 0 or pasted.len > value.len) return;
-    for (pasted) |c| if (std.ascii.isControl(c)) return;
+    if (pasted.len == 0) return "The clipboard has no text.";
+    if (pasted.len > value.len) return "The copied text is too long.";
+    for (pasted) |c| if (std.ascii.isControl(c)) return "The copied text has more than one line.";
     @memset(value, 0);
     @memcpy(value[0..pasted.len], pasted);
+    return null;
 }
 
 fn setup(app: *App, seed: u64) bool {
@@ -278,12 +307,13 @@ fn setup(app: *App, seed: u64) bool {
         app.checking = bots;
         if (!bots) app.start(seed);
     }
+    if (app.checking and !bots) app.stopAsking();
     if (app.checking) {
         // Any question will do to see that the model answers.
         var g: Game = .init(theme, &.{ .{ .name = "A" }, .{ .name = "B" } }, seed);
         g.me().pos = 1;
         g.phase = .buy;
-        if (app.decide(&g, &.{ .buy, .decline })) |_| {
+        if (app.decide(&g)) |_| {
             app.checking = false;
             app.start(seed);
         } else if (app.failure != null) app.checking = false;
@@ -457,9 +487,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
 
 /// Plays the computer player's next move, once the model has picked one.
 fn playBot(app: *App, g: *Game) void {
-    var buf: [rules.bot.max_actions]rules.bot.Action = undefined;
-    const options = rules.bot.actions(g, &buf);
-    const action = if (options.len == 1) options[0] else app.decide(g, options) orelse {
+    const action = app.decide(g) orelse {
         const thinker = g.players[rules.bot.decider(g)].name;
         text("{s} is thinking...", .{thinker}, panel_x, actions_y, 26, ink);
         return;
