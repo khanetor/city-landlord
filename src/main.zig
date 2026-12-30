@@ -5,6 +5,8 @@ const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
 const board_view = @import("board_view.zig");
+const cityscape = @import("cityscape.zig");
+const Music = @import("music.zig").Music;
 
 const Game = rules.Game;
 const squares = rules.board.squares;
@@ -38,6 +40,7 @@ const App = struct {
     /// Where each token is drawn while it walks to its real square.
     shown: [max_players]u8 = @splat(0),
     timer: f32 = 0,
+    music: Music = .{},
 
     fn name(app: *const App, seat: usize) []const u8 {
         const typed = std.mem.trim(u8, std.mem.sliceTo(&app.names[seat], 0), " ");
@@ -78,9 +81,11 @@ pub fn main(init: std.process.Init) !void {
     try art.init();
     defer art.deinit();
 
-    var app: App = .{};
+    var app: App = .{ .music = .init() };
+    defer app.music.deinit();
     while (!rl.windowShouldClose()) {
         try art.useTheme(&themes[app.theme]);
+        app.music.update(&themes[app.theme]);
         rl.beginDrawing();
         defer rl.endDrawing();
         if (app.game) |*g| {
@@ -88,7 +93,7 @@ pub fn main(init: std.process.Init) !void {
         } else {
             var seed: u64 = undefined;
             init.io.random(std.mem.asBytes(&seed));
-            setup(&app, seed);
+            if (setup(&app, seed)) break;
         }
     }
 }
@@ -98,7 +103,7 @@ fn backdrop(theme: *const rules.Theme) void {
     art.wallpaper(.init(0, 0, width, height), 48, rl.fade(rl.getColor(theme.style.ornament), 0.35));
 }
 
-fn setup(app: *App, seed: u64) void {
+fn setup(app: *App, seed: u64) bool {
     const theme = &themes[app.theme];
     const accent = rl.getColor(theme.accent);
     backdrop(theme);
@@ -123,7 +128,14 @@ fn setup(app: *App, seed: u64) void {
     text("Pieces: {s}. Click a piece to change it. Everyone takes turns on this computer.", .{theme.style.pieces.name}, 200, 388, 18, ink);
     for (0..app.count) |i| drawSeat(app, i, @floatFromInt(200 + (i % 2) * 455), @floatFromInt(425 + (i / 2) * 72));
 
+    musicButton(&app.music, 200, 690, 200);
     if (button(true, 540, 690, 200, "Start game", .{})) app.start(seed);
+    return button(true, 880, 690, 200, "Quit", .{});
+}
+
+fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
+    const label = if (!music.ready) "Music unavailable" else if (music.muted) "Music: off" else "Music: on";
+    if (button(music.ready, x, y, w, "{s}", .{label})) music.toggle();
 }
 
 fn drawSeat(app: *App, i: usize, x: f32, y: f32) void {
@@ -195,6 +207,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     const x = panel_x;
     const half = (panel_w - 10) / 2;
 
+    musicButton(&app.music, x + half + 10, 744, half);
     if (button(true, x, 744, half, "{s}", .{if (app.confirm_quit) "Really quit this game?" else "Quit to menu"})) {
         if (app.confirm_quit) {
             app.game = null;
@@ -285,9 +298,8 @@ fn drawDeed(g: *Game, sq: u8, can_act: bool) void {
                 text("{s}", .{label}, x + 12, y, 17, ink);
                 text("{s}{d}", .{ cur, amount }, x + 160, y, 17, ink);
             }
-            art.photo(s.index, .init(x + 250, top + 44, panel_w - 250, 132));
+            cityscape.draw(g.theme, s.index, .init(x + 250, top + 44, panel_w - 250, 146));
             ui.textFit("The full colour group doubles the first rent.", x + 12, top + 178, 230, 13, ink);
-            ui.textFit(g.theme.photo_credits[s.index], x + 250, top + 178, panel_w - 250, 11, ink);
         },
         .station => text("Rent is {s}25, doubled for each further station owned.", .{cur}, x + 12, top + 46, 17, ink),
         else => text("Rent is 4x the dice, or 10x with both utilities.", .{}, x + 12, top + 46, 17, ink),
@@ -354,6 +366,11 @@ fn drawTrade(app: *App, g: *Game) void {
         }
     }
     if (button(true, x + half + 10, 686, half, "Cancel", .{})) app.trade = null;
+}
+
+test {
+    _ = cityscape;
+    _ = @import("music.zig");
 }
 
 test "changing a piece skips the ones already taken" {

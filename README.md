@@ -6,7 +6,7 @@ A property trading board game for 2 to 6 people or computer players on one machi
 ## Download
 
 Get the file for your computer from the [latest release](https://github.com/khanetor/city-landlord/releases/latest), unpack
-it and run `city-landlord`. macOS needs version 15 or newer.
+it and run `city-landlord`. The macOS build requires Apple silicon and macOS 15 or newer.
 
 The game is not signed, so the first launch is blocked. On macOS, allow it under System Settings > Privacy & Security >
 Open Anyway. On Windows, choose More info > Run anyway.
@@ -27,17 +27,18 @@ Computer. The pieces depend on the city, for example the animals of the Chinese 
 computer.
 
 Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
+Use the Music button to mute or unmute the soundtrack. Use Quit on the start screen to close the game.
 
 - `src/game.zig`: rules and computer players, with no drawing code
 - `src/board.zig`: prices, rents and cards
 - `src/themes.zig`: cities and country styles
 - `src/main.zig`: the start screen and the side panel
 - `src/board_view.zig`: the board
-- `src/art.zig`, `src/ui.zig`: pictures, text and buttons
-- `tools/art.py`: builds the pictures in `src/assets`; run it with [uv](https://docs.astral.sh/uv/)
+- `src/cityscape.zig`, `src/music.zig`: isometric street illustrations and original music generated in-game
+- `src/art.zig`, `src/ui.zig`: icons, patterns, text and buttons
+- `tools/art.py`: rebuilds the icon and pattern sheets; run it with [uv](https://docs.astral.sh/uv/)
 
-To add a city, add 22 photos to `tools/photos.csv`, run `uv run tools/art.py photos`, and add an entry to
-`src/themes.zig`.
+To add a city, add an entry to `src/themes.zig`. Street illustrations are stylized, not exact depictions of the locations.
 
 A property nobody buys is not auctioned, and houses are unlimited.
 
@@ -46,7 +47,6 @@ by Hasbro.
 
 ## Credits
 
-- Street photos: Wikimedia Commons, each under its own free licence, listed in [PHOTO-CREDITS.md](PHOTO-CREDITS.md)
 - Icons and playing pieces: Noto Emoji, Apache License 2.0 (`src/assets/NotoEmoji-LICENSE.txt`)
 - Font: Fira Sans, SIL Open Font License (`src/assets/FiraSans-OFL.txt`)
 
@@ -54,4 +54,4 @@ by Hasbro.
 
 Copyright (C) 2026 khanetor <nlhkha@outlook.com>
 
-Licensed under the GNU General Public License v3.0, see `LICENSE`. The font, icons and photos keep their own licenses, noted above.
+Licensed under the GNU General Public License v3.0, see `LICENSE`. The font and icons keep their own licenses, noted above.

@@ -3,10 +3,12 @@ const Icon = @import("icons.zig").Icon;
 
 /// How a country decorates its boards. Colours are 0xRRGGBBAA.
 pub const Style = struct {
+    pub const Pattern = enum(u8) { vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine };
+
     field: u32,
     ornament: u32,
     /// Position in assets/patterns.png.
-    pattern: u8,
+    pattern: Pattern,
     icons: [4]Icon,
     pieces: *const PieceSet,
 };
@@ -39,19 +41,19 @@ const american_animals: PieceSet = .{
 };
 
 const styles = struct {
-    const vietnam: Style = .{ .pieces = &vietnamese_zodiac, .pattern = 0, .field = 0xB3201FFF, .ornament = 0xFFD34EFF, .icons = .{ .lotus, .scooter, .noodles, .buffalo } };
-    const finland: Style = .{ .pieces = &western_zodiac, .pattern = 1, .field = 0x1B4F9CFF, .ornament = 0xFFFFFFFF, .icons = .{ .moose, .sauna, .evergreen, .blueberries } };
-    const usa: Style = .{ .pieces = &american_animals, .pattern = 2, .field = 0x1F2F5CFF, .ornament = 0xFFFFFFFF, .icons = .{ .liberty, .eagle, .coffee, .whale } };
-    const taiwan: Style = .{ .pieces = &chinese_zodiac, .pattern = 3, .field = 0x1F6E66FF, .ornament = 0xFFE3A3FF, .icons = .{ .bubble_tea, .lantern, .dumpling, .pineapple } };
-    const china: Style = .{ .pieces = &chinese_zodiac, .pattern = 4, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
-    const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = 5, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
-    const thailand: Style = .{ .pieces = &thai_zodiac, .pattern = 6, .field = 0x4B2A7BFF, .ornament = 0xF5C542FF, .icons = .{ .elephant, .tuk_tuk, .mango, .palm } };
-    const sweden: Style = .{ .pieces = &western_zodiac, .pattern = 7, .field = 0x0B5A94FF, .ornament = 0xFFCD00FF, .icons = .{ .horse, .sailboat, .moose, .strawberry } };
-    const germany: Style = .{ .pieces = &western_zodiac, .pattern = 8, .field = 0x262626FF, .ornament = 0xF2B90FFF, .icons = .{ .pretzel, .beer, .bear, .castle } };
-    const france: Style = .{ .pieces = &western_zodiac, .pattern = 9, .field = 0x27408BFF, .ornament = 0xF0D98CFF, .icons = .{ .croissant, .wine, .palette, .baguette } };
-    const switzerland: Style = .{ .pieces = &western_zodiac, .pattern = 10, .field = 0xC8281EFF, .ornament = 0xFFFFFFFF, .icons = .{ .mountain, .cheese, .chocolate, .cow } };
-    const czechia: Style = .{ .pieces = &western_zodiac, .pattern = 11, .field = 0x7A2331FF, .ornament = 0xF3E3C3FF, .icons = .{ .castle, .beer, .violin, .masks } };
-    const ukraine: Style = .{ .pieces = &western_zodiac, .pattern = 12, .field = 0xF7F3E8FF, .ornament = 0xB3202AFF, .icons = .{ .sunflower, .wheat, .egg, .dumpling } };
+    const vietnam: Style = .{ .pieces = &vietnamese_zodiac, .pattern = .vietnam, .field = 0xB3201FFF, .ornament = 0xFFD34EFF, .icons = .{ .lotus, .scooter, .noodles, .buffalo } };
+    const finland: Style = .{ .pieces = &western_zodiac, .pattern = .finland, .field = 0x1B4F9CFF, .ornament = 0xFFFFFFFF, .icons = .{ .moose, .sauna, .evergreen, .blueberries } };
+    const usa: Style = .{ .pieces = &american_animals, .pattern = .usa, .field = 0x1F2F5CFF, .ornament = 0xFFFFFFFF, .icons = .{ .liberty, .eagle, .coffee, .whale } };
+    const taiwan: Style = .{ .pieces = &chinese_zodiac, .pattern = .taiwan, .field = 0x1F6E66FF, .ornament = 0xFFE3A3FF, .icons = .{ .bubble_tea, .lantern, .dumpling, .pineapple } };
+    const china: Style = .{ .pieces = &chinese_zodiac, .pattern = .china, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
+    const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = .japan, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
+    const thailand: Style = .{ .pieces = &thai_zodiac, .pattern = .thailand, .field = 0x4B2A7BFF, .ornament = 0xF5C542FF, .icons = .{ .elephant, .tuk_tuk, .mango, .palm } };
+    const sweden: Style = .{ .pieces = &western_zodiac, .pattern = .sweden, .field = 0x0B5A94FF, .ornament = 0xFFCD00FF, .icons = .{ .horse, .sailboat, .moose, .strawberry } };
+    const germany: Style = .{ .pieces = &western_zodiac, .pattern = .germany, .field = 0x262626FF, .ornament = 0xF2B90FFF, .icons = .{ .pretzel, .beer, .bear, .castle } };
+    const france: Style = .{ .pieces = &western_zodiac, .pattern = .france, .field = 0x27408BFF, .ornament = 0xF0D98CFF, .icons = .{ .croissant, .wine, .palette, .baguette } };
+    const switzerland: Style = .{ .pieces = &western_zodiac, .pattern = .switzerland, .field = 0xC8281EFF, .ornament = 0xFFFFFFFF, .icons = .{ .mountain, .cheese, .chocolate, .cow } };
+    const czechia: Style = .{ .pieces = &western_zodiac, .pattern = .czechia, .field = 0x7A2331FF, .ornament = 0xF3E3C3FF, .icons = .{ .castle, .beer, .violin, .masks } };
+    const ukraine: Style = .{ .pieces = &western_zodiac, .pattern = .ukraine, .field = 0xF7F3E8FF, .ornament = 0xB3202AFF, .icons = .{ .sunflower, .wheat, .egg, .dumpling } };
 };
 
 /// Names run from the cheapest square to the most expensive.
@@ -64,9 +66,6 @@ pub const Theme = struct {
     streets: [22][]const u8,
     stations: [4][]const u8,
     utilities: [2][]const u8,
-    /// A sheet with one photo per street, and who took each. Built by tools/art.py.
-    photos: []const u8,
-    photo_credits: [22][]const u8,
 };
 
 pub const all = [_]Theme{
@@ -91,8 +90,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Saigon Station", "Ben Thanh Metro", "Mien Dong Terminal", "Tan Son Nhat Airport" },
         .utilities = .{ "Saigon Power", "Saigon Water" },
-        .photos = @embedFile("assets/photos/ho-chi-minh-city.jpg"),
-        .photo_credits = @import("assets/photos/ho-chi-minh-city.zon"),
     },
     .{
         .name = "Helsinki",
@@ -115,8 +112,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Helsinki Central", "Pasila Station", "West Harbour", "Helsinki Airport" },
         .utilities = .{ "Helsinki Power", "Helsinki Water" },
-        .photos = @embedFile("assets/photos/helsinki.jpg"),
-        .photo_credits = @import("assets/photos/helsinki.zon"),
     },
     .{
         .name = "Seattle",
@@ -139,8 +134,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "King Street Station", "Westlake Station", "Colman Dock", "Sea-Tac Airport" },
         .utilities = .{ "City Light", "Seattle Water" },
-        .photos = @embedFile("assets/photos/seattle.jpg"),
-        .photo_credits = @import("assets/photos/seattle.zon"),
     },
     .{
         .name = "Taipei",
@@ -163,8 +156,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Taipei Main Station", "Songshan Station", "Nangang Station", "Songshan Airport" },
         .utilities = .{ "Taiwan Power", "Taipei Water" },
-        .photos = @embedFile("assets/photos/taipei.jpg"),
-        .photo_credits = @import("assets/photos/taipei.zon"),
     },
     .{
         .name = "Hanoi",
@@ -187,8 +178,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Hanoi Station", "Long Bien Station", "Cat Linh Metro", "Noi Bai Airport" },
         .utilities = .{ "Hanoi Power", "Hanoi Water" },
-        .photos = @embedFile("assets/photos/hanoi.jpg"),
-        .photo_credits = @import("assets/photos/hanoi.zon"),
     },
     .{
         .name = "Nanjing",
@@ -211,8 +200,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Nanjing Station", "Nanjing South", "Zhongshan Wharf", "Lukou Airport" },
         .utilities = .{ "Nanjing Power", "Nanjing Water" },
-        .photos = @embedFile("assets/photos/nanjing.jpg"),
-        .photo_credits = @import("assets/photos/nanjing.zon"),
     },
     .{
         .name = "Hangzhou",
@@ -235,8 +222,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Hangzhou Station", "Hangzhou East", "Hangzhou West", "Xiaoshan Airport" },
         .utilities = .{ "Hangzhou Power", "Hangzhou Water" },
-        .photos = @embedFile("assets/photos/hangzhou.jpg"),
-        .photo_credits = @import("assets/photos/hangzhou.zon"),
     },
     .{
         .name = "Tokyo",
@@ -259,8 +244,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Tokyo Station", "Shinagawa Station", "Haneda Airport", "Narita Airport" },
         .utilities = .{ "Tokyo Power", "Tokyo Water" },
-        .photos = @embedFile("assets/photos/tokyo.jpg"),
-        .photo_credits = @import("assets/photos/tokyo.zon"),
     },
     .{
         .name = "Bangkok",
@@ -283,8 +266,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Hua Lamphong", "Krung Thep Aphiwat", "Don Mueang Airport", "Suvarnabhumi Airport" },
         .utilities = .{ "Bangkok Power", "Bangkok Water" },
-        .photos = @embedFile("assets/photos/bangkok.jpg"),
-        .photo_credits = @import("assets/photos/bangkok.zon"),
     },
     .{
         .name = "Stockholm",
@@ -307,8 +288,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Stockholm Central", "Stockholm South", "Bromma Airport", "Arlanda Airport" },
         .utilities = .{ "Stockholm Power", "Stockholm Water" },
-        .photos = @embedFile("assets/photos/stockholm.jpg"),
-        .photo_credits = @import("assets/photos/stockholm.zon"),
     },
     .{
         .name = "Berlin",
@@ -331,8 +310,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Berlin Central", "Ostbahnhof", "Zoo Station", "Brandenburg Airport" },
         .utilities = .{ "Berlin Power", "Berlin Water" },
-        .photos = @embedFile("assets/photos/berlin.jpg"),
-        .photo_credits = @import("assets/photos/berlin.zon"),
     },
     .{
         .name = "Paris",
@@ -355,8 +332,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Gare du Nord", "Gare de Lyon", "Gare de l'Est", "Gare Saint-Lazare" },
         .utilities = .{ "Paris Power", "Paris Water" },
-        .photos = @embedFile("assets/photos/paris.jpg"),
-        .photo_credits = @import("assets/photos/paris.zon"),
     },
     .{
         .name = "Zurich",
@@ -379,8 +354,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Zurich Central", "Stadelhofen", "Uetliberg Railway", "Zurich Airport" },
         .utilities = .{ "Zurich Power", "Zurich Water" },
-        .photos = @embedFile("assets/photos/zurich.jpg"),
-        .photo_credits = @import("assets/photos/zurich.zon"),
     },
     .{
         .name = "Praha",
@@ -403,8 +376,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Main Station", "Holesovice Station", "Smichov Station", "Vaclav Havel Airport" },
         .utilities = .{ "Prague Power", "Prague Water" },
-        .photos = @embedFile("assets/photos/praha.jpg"),
-        .photo_credits = @import("assets/photos/praha.zon"),
     },
     .{
         .name = "Kiev",
@@ -427,8 +398,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Central Station", "Darnytsia Station", "Zhuliany Airport", "Boryspil Airport" },
         .utilities = .{ "Kiev Power", "Kiev Water" },
-        .photos = @embedFile("assets/photos/kiev.jpg"),
-        .photo_credits = @import("assets/photos/kiev.zon"),
     },
 };
 

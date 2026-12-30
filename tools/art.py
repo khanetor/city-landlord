@@ -2,11 +2,11 @@
 # requires-python = ">=3.11"
 # dependencies = ["pillow"]
 # ///
-"""Rebuilds the artwork in src/assets. Run with: uv run tools/art.py [icons] [patterns] [photos]"""
+"""Rebuilds the artwork in src/assets. Run with: uv run tools/art.py [icons] [patterns]"""
 
-import csv, html, io, itertools, json, math, re, sys, time, unicodedata, urllib.error, urllib.parse, urllib.request
+import io, math, sys, time, urllib.error, urllib.request
 from pathlib import Path
-from PIL import Image, ImageDraw, ImageOps
+from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).parent.parent
 ASSETS = ROOT / "src/assets"
@@ -218,58 +218,6 @@ def patterns():
     sheet.save(ASSETS / "patterns.png", optimize=True)
 
 
-FREE_LICENCE = re.compile(r"CC0|Public domain|CC BY(-SA)? \d")
-
-
-def commons(files):
-    query = {
-        "action": "query", "format": "json", "formatversion": 2, "titles": "|".join("File:" + f for f in files),
-        "prop": "imageinfo", "iiprop": "url|extmetadata", "iiurlwidth": 500,
-    }
-    answer = json.loads(fetch("https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(query)))["query"]
-    renamed = {n["to"]: n["from"] for n in answer.get("normalized", [])}
-    return {renamed.get(p["title"], p["title"]).removeprefix("File:"): p["imageinfo"][0] for p in answer["pages"]}
-
-
-def plain(markup):
-    return " ".join(html.unescape(re.sub(r"<[^>]+>", " ", markup)).split())
-
-
-def photos():
-    """Builds one sheet per city from tools/photos.csv, whose rows follow the street order in src/themes.zig."""
-    width, height, columns = 320, 240, 5
-    out = ASSETS / "photos"
-    out.mkdir(exist_ok=True)
-    credits = ["# Photo credits\n\nThe street photos were cropped and scaled down. Made by tools/art.py from tools/photos.csv.\n"]
-    rows = list(csv.DictReader(open(ROOT / "tools/photos.csv", encoding="utf-8")))
-    for city, group in itertools.groupby(rows, key=lambda row: row["city"]):
-        group = list(group)
-        assert len(group) == 22, city
-        info = commons([row["file"] for row in group])
-        sheet = Image.new("RGB", (width * columns, height * math.ceil(len(group) / columns)))
-        short = []
-        credits.append(f"\n## {city}\n\n")
-        for i, row in enumerate(group):
-            image = info[row["file"]]
-            meta = {key: plain(value["value"]) for key, value in image["extmetadata"].items() if isinstance(value["value"], str)}
-            licence = meta["LicenseShortName"]
-            assert FREE_LICENCE.match(licence), (row, licence)
-            author = meta.get("Artist") or "Unknown"
-            im = Image.open(io.BytesIO(fetch(image["thumburl"]))).convert("RGB")
-            sheet.paste(ImageOps.fit(im, (width, height), Image.LANCZOS), (i % columns * width, i // columns * height))
-            # The game's font only has Latin letters; the full name is in PHOTO-CREDITS.md.
-            latin = re.sub(r"^(No machine-readable author provided\.|This Photo was taken by) ", "", author)
-            latin = re.split(r" ?[(,]| assumed| \.", latin)[0]
-            latin = unicodedata.normalize("NFKD", latin).encode("ascii", "ignore").decode().strip(" -.")
-            short.append(f"Photo: {latin[:48] or 'Wikimedia Commons'}, {licence}")
-            link = f"[{licence}]({meta['LicenseUrl']})" if "LicenseUrl" in meta else licence
-            credits.append(f"- {row['place']}: [{row['file']}]({image['descriptionurl']}) by {author}, {link}\n")
-        slug = city.lower().replace(" ", "-")
-        sheet.save(out / f"{slug}.jpg", quality=78, optimize=True)
-        (out / f"{slug}.zon").write_text(".{\n" + "".join(f"    {json.dumps(line)},\n" for line in short) + "}\n")
-    (ROOT / "PHOTO-CREDITS.md").write_text("".join(credits), encoding="utf-8")
-
-
 if __name__ == "__main__":
-    for step in sys.argv[1:] or ["icons", "patterns", "photos"]:
+    for step in sys.argv[1:] or ["icons", "patterns"]:
         globals()[step]()

@@ -5,6 +5,7 @@ const rl = @import("raylib");
 const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
+const cityscape = @import("cityscape.zig");
 
 const Game = rules.Game;
 const squares = rules.board.squares;
@@ -103,7 +104,7 @@ fn drawSquare(g: *const Game, sq: u8, r: rl.Rectangle) void {
     const icon_size: f32 = if (c.width > c.height) 34 else 42;
     switch (s.kind) {
         .street => {
-            art.photo(s.index, c);
+            cityscape.draw(g.theme, s.index, .init(c.x + 2, c.y + 24, c.width - 4, c.height - 39));
             drawBar(barRect(sq, r), s.group, g.lots[sq].houses);
         },
         .station => art.icon(stationIcon(g.squareName(sq)), center, icon_size),

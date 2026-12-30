@@ -25,7 +25,6 @@ pub fn build(b: *std.Build) void {
     exe.root_module.addImport("raylib", raylib_dep.module("raylib"));
     exe.root_module.addImport("raygui", raylib_dep.module("raygui"));
     const raylib = raylib_dep.artifact("raylib");
-    raylib.root_module.addCMacro("SUPPORT_FILEFORMAT_JPG", "1");
     exe.root_module.linkLibrary(raylib);
 
     if (target.result.os.tag == .macos) {
