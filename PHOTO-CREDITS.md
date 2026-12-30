@@ -27,7 +27,7 @@ The street photos were cropped and scaled down. Made by tools/art.py from tools/
 - Nguyen Hue: [Ho Chi Minh centre (27767549369).jpg](https://commons.wikimedia.org/wiki/File:Ho_Chi_Minh_centre_(27767549369).jpg) by dronepicr, [CC BY 2.0](https://creativecommons.org/licenses/by/2.0)
 - Dong Khoi: [Notre dame saigon.jpg](https://commons.wikimedia.org/wiki/File:Notre_dame_saigon.jpg) by Kevin1243, [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0)
 
-## Helsinki Uusimaa
+## Helsinki
 
 - Hanko: [Hankoo water tower and church July 10 2005.jpg](https://commons.wikimedia.org/wiki/File:Hankoo_water_tower_and_church_July_10_2005.jpg) by User:Bbx, Public domain
 - Raseborg: [Castle of Raseborg (Raaseporin linna) in Tammisaari Finland.jpg](https://commons.wikimedia.org/wiki/File:Castle_of_Raseborg_(Raaseporin_linna)_in_Tammisaari_Finland.jpg) by Pöllö, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0)

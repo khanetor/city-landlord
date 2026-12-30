@@ -95,7 +95,7 @@ pub const all = [_]Theme{
         .photo_credits = @import("assets/photos/ho-chi-minh-city.zon"),
     },
     .{
-        .name = "Helsinki Uusimaa",
+        .name = "Helsinki",
         .style = &styles.finland,
         .currency = "€",
         .board = 0xEAF3FAFF,
@@ -115,8 +115,8 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Helsinki Central", "Pasila Station", "West Harbour", "Helsinki Airport" },
         .utilities = .{ "Helsinki Power", "Helsinki Water" },
-        .photos = @embedFile("assets/photos/helsinki-uusimaa.jpg"),
-        .photo_credits = @import("assets/photos/helsinki-uusimaa.zon"),
+        .photos = @embedFile("assets/photos/helsinki.jpg"),
+        .photo_credits = @import("assets/photos/helsinki.zon"),
     },
     .{
         .name = "Seattle",
