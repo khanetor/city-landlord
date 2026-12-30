@@ -187,6 +187,8 @@ fn card(theme: *const rules.Theme) void {
     for ([_]f32{ 223, 309, 971, 1057 }, theme.style.icons) |x, which| art.icon(which, .init(x, 85), 60);
 }
 
+const exposed_token = "Others on the network could read your AI token. Use an https:// URL if the server has one.";
+
 fn openSettings(app: *App) void {
     app.stopAsking();
     app.editing = null;
@@ -197,12 +199,16 @@ fn openSettings(app: *App) void {
     app.show_settings = true;
 }
 
+/// Keeps the player on the screen when their token was for another server.
+fn droppedToken(app: *App) bool {
+    if (!app.settings.dropOldToken(&app.old_settings)) return false;
+    app.old_settings = app.settings;
+    app.settings_notice = "The old token was removed because the URL changed. Enter a token if this server needs one.";
+    return true;
+}
+
 fn saveSettings(app: *App, init: std.process.Init) void {
-    if (app.settings.dropOldToken(&app.old_settings)) {
-        app.old_settings = app.settings;
-        app.settings_notice = "The old token was removed because the URL changed. Enter a token if this server needs one.";
-        return;
-    }
+    if (droppedToken(app)) return;
     app.settings.save(init.io, init.gpa, init.environ_map) catch {
         app.save_failed = true;
         app.settings_notice = "The settings could not be saved. They apply until you close the game.";
@@ -241,9 +247,9 @@ fn drawSettings(app: *App) bool {
     }
     if (rl.isKeyPressed(.tab)) app.editing_setting = if (app.editing_setting) |i| (i + 1) % fields.len else 0;
 
-    const exposed: ?[]const u8 = if (s.tokenExposed()) "Others on the network could read this token. Use an https:// URL if the server has one." else null;
-    if (app.settings_notice orelse exposed) |notice| ui.textFit(notice, 200, 610, 880, 18, .red);
-    if (app.save_failed and button(true, 880, 690, 200, "Continue", .{})) app.show_settings = false;
+    if (app.settings_notice) |notice| ui.textFit(notice, 200, 606, 880, 18, .red);
+    if (s.tokenExposed()) ui.textFit(exposed_token, 200, 634, 880, 18, .red);
+    if (app.save_failed and button(true, 880, 690, 200, "Continue", .{})) app.show_settings = droppedToken(app);
     return styledButton(.primary, true, 540, 690, 200, "Save", .{});
 }
 
@@ -296,7 +302,8 @@ fn setup(app: *App, seed: u64) bool {
     const bots = app.hasBots();
     const missing = bots and !app.settings.complete();
     const problem: []const u8 = if (missing) "Computer players need an AI model. Enter its URL and name in AI settings." else app.failure orelse "";
-    if (bots) ui.textFit(problem, 200, 648, 880, 18, .red);
+    if (bots) ui.textFit(problem, 200, 654, 880, 18, .red);
+    if (bots and app.settings.tokenExposed()) ui.textFit(exposed_token, 200, 628, 880, 18, .red);
 
     musicButton(&app.music, 200, 690, 200);
     const label = if (app.checking) "Checking the AI..." else "Start game";

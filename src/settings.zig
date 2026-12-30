@@ -40,7 +40,7 @@ pub const Settings = struct {
     pub fn tokenExposed(s: *const Settings) bool {
         if (s.getToken().len == 0) return false;
         const uri = std.Uri.parse(s.getUrl()) catch return false;
-        if (!std.ascii.eqlIgnoreCase(uri.scheme, "http")) return false;
+        if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) return false;
         var buf: [std.Io.net.HostName.max_len]u8 = undefined;
         const host = (uri.host orelse return false).toRaw(&buf) catch return true;
         for ([_][]const u8{ "localhost", "127.0.0.1", "[::1]" }) |local| if (std.ascii.eqlIgnoreCase(host, local)) return false;

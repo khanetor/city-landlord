@@ -42,17 +42,16 @@ pub const Client = struct {
         c.pending = try c.io.concurrent(send, .{ c, endpoint, authorization, c.body[0..body_len] });
     }
 
-    fn send(c: *Client, url: []const u8, authorization: std.http.Client.Request.Headers.Value, body: []const u8) anyerror!std.http.Status {
+    /// Not `http.fetch`, because Zig 0.17.1 panics there when a reply breaks off halfway.
+    fn send(c: *Client, url: []const u8, authorization: std.http.Client.Request.Headers.Value, body: []u8) anyerror!std.http.Status {
         defer c.done.store(true, .release);
+        const uri = try std.Uri.parse(url);
+        if (!std.ascii.eqlIgnoreCase(uri.scheme, "http") and !std.ascii.eqlIgnoreCase(uri.scheme, "https")) return error.UnsupportedUriScheme;
         // A new connection each time: the server may have closed an idle one between turns.
         var http: std.http.Client = .{ .allocator = c.gpa, .io = c.io };
         defer http.deinit();
-        var reply: std.Io.Writer = .fixed(&c.reply);
-        defer c.reply_len = reply.end;
-        const result = try http.fetch(.{
-            .location = .{ .url = url },
-            .payload = body,
-            .response_writer = &reply,
+        var request = try http.request(.POST, uri, .{
+            .redirect_behavior = .unhandled,
             .keep_alive = false,
             .headers = .{
                 .content_type = .{ .override = "application/json" },
@@ -60,7 +59,12 @@ pub const Client = struct {
                 .authorization = authorization,
             },
         });
-        return result.status;
+        defer request.deinit();
+        try request.sendBodyComplete(body);
+        var response = try request.receiveHead(&.{});
+        var transfer: [64]u8 = undefined;
+        c.reply_len = try response.reader(&transfer).readSliceShort(&c.reply);
+        return response.head.status;
     }
 
     /// The answer once it has arrived. The text is valid until the next request.
@@ -97,7 +101,7 @@ pub const Client = struct {
             };
             if (message == .string) return .{ .failure = c.keep(message.string) };
         }
-        if (status == .ok) return .{ .failure = "The server's answer is not from a System One model." };
+        if (status == .ok) return .{ .failure = "The server's answer is incomplete or not from a System One model." };
         return .{ .failure = std.fmt.bufPrint(&c.text, "The server answered with HTTP status {d}.", .{@backingInt(status)}) catch unreachable };
     }
 
@@ -112,7 +116,7 @@ pub const Client = struct {
             error.InvalidFormat, error.UnexpectedCharacter, error.InvalidPort, error.UnsupportedUriScheme, error.UriMissingHost, error.InvalidHostName, error.NoSpaceLeft => "The URL is not valid. It should look like http://localhost:11434.",
             error.ConnectionRefused => "No server is running at this URL.",
             error.UnknownHostName => "This URL's server name does not exist, or you are offline.",
-            error.StreamTooLong, error.WriteFailed => "The server's answer is not from a System One model.",
+            error.ReadFailed, error.HttpConnectionClosing => "The server broke off its answer.",
             else => std.fmt.bufPrint(&c.text, "Could not reach the server ({s}).", .{@errorName(err)}) catch "Could not reach the server.",
         };
     }
@@ -121,7 +125,10 @@ pub const Client = struct {
 fn writeEndpoint(buf: []u8, url: []const u8) ![]const u8 {
     const query = std.mem.indexOfScalar(u8, url, '?') orelse url.len;
     var base = std.mem.trimEnd(u8, url[0..query], "/");
-    for ([_][]const u8{ path, "/v1" }) |end| base = std.mem.cutSuffix(u8, base, end) orelse base;
+    for ([_][]const u8{ path, "/v1" }) |end| if (std.mem.cutSuffix(u8, base, end)) |rest| {
+        base = rest;
+        break;
+    };
     return std.fmt.bufPrint(buf, "{s}" ++ path ++ "{s}", .{ base, url[query..] });
 }
 
@@ -132,6 +139,7 @@ test "the API path is added only when it is missing" {
     for ([_][]const u8{ "http://a:1", "http://a:1/", "http://a:1/v1", "http://a:1/v1/systemone" }) |url| {
         try expectEqualStrings("http://a:1/v1/systemone", try writeEndpoint(&buf, url));
     }
+    try expectEqualStrings("http://a:1/v1/v1/systemone", try writeEndpoint(&buf, "http://a:1/v1/v1/systemone"));
     try expectEqualStrings("http://a:1/v1/systemone?b=/c", try writeEndpoint(&buf, "http://a:1/v1?b=/c"));
 }
 
@@ -157,7 +165,7 @@ test "answers and server errors are read from the reply" {
             .{ .failure = "bad token" },
         },
         .{ .bad_gateway, "<html>", .{ .failure = "The server answered with HTTP status 502." } },
-        .{ .ok, "{}", .{ .failure = "The server's answer is not from a System One model." } },
+        .{ .ok, "{}", .{ .failure = "The server's answer is incomplete or not from a System One model." } },
     };
     for (cases) |case| {
         const status, const body, const expected = case;
@@ -171,32 +179,46 @@ test "answers and server errors are read from the reply" {
     }
 }
 
-test "a request carries the token, and a server that is not there fails instead of hanging" {
+test "requests carry the token, and a server that breaks off, stays silent or is gone does no harm" {
     const io = std.testing.io;
     var address: std.Io.net.IpAddress = .{ .ip4 = .loopback(0) };
     var server = try address.listen(io, .{});
-    const port = server.socket.address.getPort();
+    var listening = true;
+    defer if (listening) server.deinit(io);
     var url_buf: [64]u8 = undefined;
-    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}", .{port});
-
+    const url = try std.fmt.bufPrint(&url_buf, "http://127.0.0.1:{d}", .{server.socket.address.getPort()});
     var c: Client = .{ .io = io, .gpa = std.testing.allocator };
+    defer c.cancel();
     c.body[0..2].* = "{}".*;
-    var serving = try io.concurrent(serveOne, .{ io, &server });
-    defer serving.cancel(io) catch {};
-    try c.ask(url, "secret", 2);
-    try expectEqualStrings("roll_0", (try wait(&c)).choice);
-    try serving.await(io);
 
-    // Nobody accepts this one, so it stays unanswered until it is canceled.
-    try c.ask(url, "", 2);
-    try std.testing.expectEqual(null, c.poll());
+    const body = "{\"answers\":{\"move\":{\"choice\":\"roll_0\"}}}";
+    for ([_]usize{ body.len, 10 }) |sent| {
+        var serving = try io.concurrent(serveOne, .{ io, &server, body.len, body[0..sent] });
+        defer serving.cancel(io) catch {};
+        try c.ask(url, "secret", 2);
+        const expected = if (sent == body.len) "roll_0" else "The server's answer is incomplete or not from a System One model.";
+        try expectEqualStrings(expected, switch (try wait(&c)) {
+            inline else => |text| text,
+        });
+        try serving.await(io);
+    }
+
+    // Canceled after the headers and half an answer have arrived.
+    var stalling = try io.concurrent(serveOne, .{ io, &server, 1000, body });
+    try c.ask(url, "secret", 2);
+    try stalling.await(io);
     c.cancel();
+
     server.deinit(io);
+    listening = false;
     try c.ask(url, "", 2);
     try expectEqualStrings("No server is running at this URL.", (try wait(&c)).failure);
+    try c.ask("ws://127.0.0.1", "", 2);
+    try std.testing.expect(std.mem.startsWith(u8, (try wait(&c)).failure, "The URL is not valid."));
 }
 
-fn serveOne(io: std.Io, server: *std.Io.net.Server) anyerror!void {
+/// Answers one request, but may promise more bytes than it sends.
+fn serveOne(io: std.Io, server: *std.Io.net.Server, promised: usize, body: []const u8) anyerror!void {
     var stream = try server.accept(io);
     defer stream.close(io);
     var in: [2048]u8 = undefined;
@@ -211,7 +233,8 @@ fn serveOne(io: std.Io, server: *std.Io.net.Server) anyerror!void {
         if (std.ascii.eqlIgnoreCase(h.name, "authorization")) break h.value;
     } else "";
     try expectEqualStrings("Bearer secret", token);
-    try request.respond("{\"answers\":{\"move\":{\"choice\":\"roll_0\"}}}", .{ .keep_alive = false });
+    try writer.interface.print("HTTP/1.1 200 OK\r\nContent-Length: {d}\r\n\r\n{s}", .{ promised, body });
+    try writer.interface.flush();
 }
 
 fn wait(c: *Client) !Answer {

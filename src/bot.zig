@@ -167,7 +167,7 @@ fn writeState(g: *Game, w: *std.Io.Writer) !void {
         \\Cash earns nothing, but a player who cannot pay a rent has to sell houses at half price or mortgage properties.
         \\
     );
-    try w.print("You have {d} cash. The highest rent you can owe on one roll is about {d}.\n", .{ g.players[seat].cash, highestRent(g, seat) });
+    try w.print("You have {d} cash. The highest rent on the board you can owe is about {d}, before cards.\n", .{ g.players[seat].cash, highestRent(g, seat) });
     try writeHoldings(g, seat, "You own", w);
     for (g.players[0..g.count], 0..) |p, i| {
         if (i == seat or p.bankrupt) continue;
