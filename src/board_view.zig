@@ -158,6 +158,7 @@ fn stationIcon(name: []const u8) art.Icon {
     const kinds = [_]struct { []const u8, art.Icon }{
         .{ "Airport", .plane }, .{ "Metro", .metro },   .{ "Terminal", .bus },
         .{ "Dock", .ferry },    .{ "Harbour", .ferry }, .{ "Wharf", .ferry },
+        .{ "Ferry", .ferry },   .{ "Subway", .metro },
     };
     for (kinds) |kind| if (std.mem.endsWith(u8, name, kind[0])) return kind[1];
     return .train;

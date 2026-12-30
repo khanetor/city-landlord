@@ -179,7 +179,17 @@ def ukraine(d):
                 d.rect(x / 12, y / 12, (x + 1) / 12, (y + 1) / 12)
 
 
-PATTERNS = [vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine]
+def canada(d):
+    d.polygon([
+        (0.50, 0.10), (0.58, 0.31), (0.67, 0.25), (0.64, 0.47), (0.78, 0.35),
+        (0.81, 0.44), (0.93, 0.42), (0.88, 0.56), (0.93, 0.61), (0.68, 0.74),
+        (0.71, 0.81), (0.53, 0.77), (0.53, 0.91), (0.47, 0.91), (0.47, 0.77),
+        (0.29, 0.81), (0.32, 0.74), (0.07, 0.61), (0.12, 0.56), (0.07, 0.42),
+        (0.19, 0.44), (0.22, 0.35), (0.36, 0.47), (0.33, 0.25), (0.42, 0.31),
+    ])
+
+
+PATTERNS = [vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine, canada]
 
 
 class Tile:

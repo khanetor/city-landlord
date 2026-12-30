@@ -19,6 +19,7 @@ fn palette(pattern: Pattern) Palette {
         .vietnam => .{ .wall = 0xffd49e, .roof = 0xc9543b, .lawn = 0x86bd73, .shape = .terrace },
         .finland => .{ .wall = 0xe8d5a8, .roof = 0x426e8a, .lawn = 0xa9bc98, .shape = .gable },
         .usa => .{ .wall = 0x98c1d5, .roof = 0x336e8d, .lawn = 0x82b1a1, .shape = .terrace },
+        .canada => .{ .wall = 0xe7c9a8, .roof = 0x795759, .lawn = 0x83ad91, .shape = .gable },
         .taiwan => .{ .wall = 0xf3d9a4, .roof = 0xb95546, .lawn = 0x8bbe95, .shape = .tiered },
         .china => .{ .wall = 0xffe0ad, .roof = 0xb3403b, .lawn = 0x91b96b, .shape = .tiered },
         .japan => .{ .wall = 0xf5e1d4, .roof = 0x475878, .lawn = 0xa8c89a, .shape = .tiered },

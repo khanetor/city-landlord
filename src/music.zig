@@ -21,6 +21,7 @@ fn score(pattern: Pattern) Score {
         .vietnam => .{ .bpm = 104, .root = 60, .scale = &pentatonic, .voice = .strings },
         .finland => .{ .bpm = 82, .root = 57, .scale = &minor, .voice = .glass },
         .usa => .{ .bpm = 96, .root = 60, .scale = &major, .voice = .reeds },
+        .canada => .{ .bpm = 88, .root = 64, .scale = &major, .voice = .strings },
         .taiwan => .{ .bpm = 100, .root = 65, .scale = &pentatonic, .voice = .glass },
         .china => .{ .bpm = 90, .root = 62, .scale = &pentatonic, .voice = .strings },
         .japan => .{ .bpm = 78, .root = 62, .scale = &hirajoshi, .voice = .strings },

@@ -1,6 +1,6 @@
 # City Landlord
 
-A property trading board game for 2 to 6 people or computer players on one machine, with 15 city boards. Written in Zig 0.17 with
+A property trading board game for 2 to 6 people or computer players on one machine, with 18 city boards. Written in Zig 0.17 with
 [raylib-zig](https://github.com/raylib-zig/raylib-zig).
 
 ## Download

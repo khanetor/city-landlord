@@ -5,7 +5,7 @@ pub const Continent = enum { asia, europe, north_america };
 
 /// How a country decorates its boards. Colours are 0xRRGGBBAA.
 pub const Style = struct {
-    pub const Pattern = enum(u8) { vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine };
+    pub const Pattern = enum(u8) { vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine, canada };
 
     continent: Continent,
     field: u32,
@@ -47,6 +47,7 @@ const styles = struct {
     const vietnam: Style = .{ .pieces = &vietnamese_zodiac, .pattern = .vietnam, .continent = .asia, .field = 0xB3201FFF, .ornament = 0xFFD34EFF, .icons = .{ .lotus, .scooter, .noodles, .buffalo } };
     const finland: Style = .{ .pieces = &western_zodiac, .pattern = .finland, .continent = .europe, .field = 0x1B4F9CFF, .ornament = 0xFFFFFFFF, .icons = .{ .moose, .sauna, .evergreen, .blueberries } };
     const usa: Style = .{ .pieces = &american_animals, .pattern = .usa, .continent = .north_america, .field = 0x1F2F5CFF, .ornament = 0xFFFFFFFF, .icons = .{ .liberty, .eagle, .coffee, .whale } };
+    const canada: Style = .{ .pieces = &american_animals, .pattern = .canada, .continent = .north_america, .field = 0x9E2337FF, .ornament = 0xFFF3DFFF, .icons = .{ .beaver, .moose, .evergreen, .bear } };
     const taiwan: Style = .{ .pieces = &chinese_zodiac, .pattern = .taiwan, .continent = .asia, .field = 0x1F6E66FF, .ornament = 0xFFE3A3FF, .icons = .{ .bubble_tea, .lantern, .dumpling, .pineapple } };
     const china: Style = .{ .pieces = &chinese_zodiac, .pattern = .china, .continent = .asia, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
     const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = .japan, .continent = .asia, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
@@ -137,6 +138,72 @@ pub const all = [_]Theme{
         },
         .stations = .{ "King Street Station", "Westlake Station", "Colman Dock", "Sea-Tac Airport" },
         .utilities = .{ "City Light", "Seattle Water" },
+    },
+    .{
+        .name = "New York",
+        .style = &styles.usa,
+        .currency = "$",
+        .board = 0xFFF0DAFF,
+        .accent = 0xA55321FF,
+        .streets = .{
+            "City Island",       "Coney Island",
+            "Jackson Heights",   "Astoria",
+            "Flushing",          "Rockaway Beach",
+            "Sunset Park",       "Red Hook",
+            "Harlem",            "Washington Heights",
+            "Greenpoint",        "Williamsburg",
+            "Park Slope",        "DUMBO",
+            "Chinatown",         "Lower East Side",
+            "East Village",      "Chelsea",
+            "Greenwich Village", "SoHo",
+            "Central Park",      "Times Square",
+        },
+        .stations = .{ "Grand Central", "Penn Station", "Staten Island Ferry", "JFK Airport" },
+        .utilities = .{ "Con Edison", "New York Water" },
+    },
+    .{
+        .name = "Toronto",
+        .style = &styles.canada,
+        .currency = "C$",
+        .board = 0xF6EAF0FF,
+        .accent = 0x9D3352FF,
+        .streets = .{
+            "Rexdale",             "Weston",
+            "Scarborough Bluffs",  "Guildwood",
+            "The Junction",        "High Park",
+            "Roncesvalles",        "Leslieville",
+            "The Beaches",         "Riverdale",
+            "Cabbagetown",         "Greektown",
+            "Kensington Market",   "Chinatown",
+            "Little Italy",        "Queen West",
+            "Distillery District", "St. Lawrence Market",
+            "Toronto Islands",     "Harbourfront",
+            "Yorkville",           "CN Tower",
+        },
+        .stations = .{ "Union Station", "Bloor-Yonge Subway", "Jack Layton Ferry", "Pearson Airport" },
+        .utilities = .{ "Toronto Hydro", "Toronto Water" },
+    },
+    .{
+        .name = "Vancouver",
+        .style = &styles.canada,
+        .currency = "C$",
+        .board = 0xE8F3EEFF,
+        .accent = 0x246D63FF,
+        .streets = .{
+            "Marpole",          "Renfrew",
+            "Hastings-Sunrise", "Fraser Street",
+            "Victoria Drive",   "Commercial Drive",
+            "Main Street",      "Mount Pleasant",
+            "Punjabi Market",   "Kerrisdale",
+            "Chinatown",        "Gastown",
+            "English Bay",      "West End",
+            "Kitsilano",        "Point Grey",
+            "Olympic Village",  "False Creek",
+            "Granville Island", "Yaletown",
+            "Stanley Park",     "Coal Harbour",
+        },
+        .stations = .{ "Waterfront Station", "Pacific Central Station", "SeaBus Ferry", "Vancouver Airport" },
+        .utilities = .{ "BC Hydro", "Vancouver Water" },
     },
     .{
         .name = "Taipei",
@@ -405,7 +472,7 @@ pub const all = [_]Theme{
 };
 
 test "every theme has 28 distinct English-alphabet names" {
-    try std.testing.expectEqual(15, all.len);
+    try std.testing.expectEqual(18, all.len);
     for (all) |theme| {
         const names = theme.streets ++ theme.stations ++ theme.utilities;
         for (names, 0..) |name, i| {
