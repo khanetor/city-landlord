@@ -2,6 +2,7 @@ pub const board = @import("board.zig");
 pub const icons = @import("icons.zig");
 pub const themes = @import("themes.zig").all;
 pub const Theme = @import("themes.zig").Theme;
+pub const Continent = @import("themes.zig").Continent;
 pub const Pattern = @import("themes.zig").Style.Pattern;
 const game = @import("game.zig");
 pub const Game = game.Game;

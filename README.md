@@ -22,9 +22,9 @@ To publish a release, push a version tag: `git tag vX.Y.Z && git push origin vX.
 
 ## Play
 
-Pick a city and the number of players. For each player, type a name, click the piece to change it, and choose Human or
-Computer. The pieces depend on the city, for example the animals of the Chinese zodiac. Everyone takes turns on the same
-computer.
+Pick a city from the Asia, Europe, or North America row, then choose the number of players. For each player, type a name,
+click the piece to change it, and choose Human or Computer. The pieces depend on the city, for example the animals of the
+Chinese zodiac. Everyone takes turns on the same computer.
 
 Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
 Use the Music button to mute or unmute the soundtrack. Use Quit on the start screen to close the game.

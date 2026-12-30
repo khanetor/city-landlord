@@ -1,10 +1,13 @@
 const std = @import("std");
 const Icon = @import("icons.zig").Icon;
 
+pub const Continent = enum { asia, europe, north_america };
+
 /// How a country decorates its boards. Colours are 0xRRGGBBAA.
 pub const Style = struct {
     pub const Pattern = enum(u8) { vietnam, finland, usa, taiwan, china, japan, thailand, sweden, germany, france, switzerland, czechia, ukraine };
 
+    continent: Continent,
     field: u32,
     ornament: u32,
     /// Position in assets/patterns.png.
@@ -41,19 +44,19 @@ const american_animals: PieceSet = .{
 };
 
 const styles = struct {
-    const vietnam: Style = .{ .pieces = &vietnamese_zodiac, .pattern = .vietnam, .field = 0xB3201FFF, .ornament = 0xFFD34EFF, .icons = .{ .lotus, .scooter, .noodles, .buffalo } };
-    const finland: Style = .{ .pieces = &western_zodiac, .pattern = .finland, .field = 0x1B4F9CFF, .ornament = 0xFFFFFFFF, .icons = .{ .moose, .sauna, .evergreen, .blueberries } };
-    const usa: Style = .{ .pieces = &american_animals, .pattern = .usa, .field = 0x1F2F5CFF, .ornament = 0xFFFFFFFF, .icons = .{ .liberty, .eagle, .coffee, .whale } };
-    const taiwan: Style = .{ .pieces = &chinese_zodiac, .pattern = .taiwan, .field = 0x1F6E66FF, .ornament = 0xFFE3A3FF, .icons = .{ .bubble_tea, .lantern, .dumpling, .pineapple } };
-    const china: Style = .{ .pieces = &chinese_zodiac, .pattern = .china, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
-    const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = .japan, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
-    const thailand: Style = .{ .pieces = &thai_zodiac, .pattern = .thailand, .field = 0x4B2A7BFF, .ornament = 0xF5C542FF, .icons = .{ .elephant, .tuk_tuk, .mango, .palm } };
-    const sweden: Style = .{ .pieces = &western_zodiac, .pattern = .sweden, .field = 0x0B5A94FF, .ornament = 0xFFCD00FF, .icons = .{ .horse, .sailboat, .moose, .strawberry } };
-    const germany: Style = .{ .pieces = &western_zodiac, .pattern = .germany, .field = 0x262626FF, .ornament = 0xF2B90FFF, .icons = .{ .pretzel, .beer, .bear, .castle } };
-    const france: Style = .{ .pieces = &western_zodiac, .pattern = .france, .field = 0x27408BFF, .ornament = 0xF0D98CFF, .icons = .{ .croissant, .wine, .palette, .baguette } };
-    const switzerland: Style = .{ .pieces = &western_zodiac, .pattern = .switzerland, .field = 0xC8281EFF, .ornament = 0xFFFFFFFF, .icons = .{ .mountain, .cheese, .chocolate, .cow } };
-    const czechia: Style = .{ .pieces = &western_zodiac, .pattern = .czechia, .field = 0x7A2331FF, .ornament = 0xF3E3C3FF, .icons = .{ .castle, .beer, .violin, .masks } };
-    const ukraine: Style = .{ .pieces = &western_zodiac, .pattern = .ukraine, .field = 0xF7F3E8FF, .ornament = 0xB3202AFF, .icons = .{ .sunflower, .wheat, .egg, .dumpling } };
+    const vietnam: Style = .{ .pieces = &vietnamese_zodiac, .pattern = .vietnam, .continent = .asia, .field = 0xB3201FFF, .ornament = 0xFFD34EFF, .icons = .{ .lotus, .scooter, .noodles, .buffalo } };
+    const finland: Style = .{ .pieces = &western_zodiac, .pattern = .finland, .continent = .europe, .field = 0x1B4F9CFF, .ornament = 0xFFFFFFFF, .icons = .{ .moose, .sauna, .evergreen, .blueberries } };
+    const usa: Style = .{ .pieces = &american_animals, .pattern = .usa, .continent = .north_america, .field = 0x1F2F5CFF, .ornament = 0xFFFFFFFF, .icons = .{ .liberty, .eagle, .coffee, .whale } };
+    const taiwan: Style = .{ .pieces = &chinese_zodiac, .pattern = .taiwan, .continent = .asia, .field = 0x1F6E66FF, .ornament = 0xFFE3A3FF, .icons = .{ .bubble_tea, .lantern, .dumpling, .pineapple } };
+    const china: Style = .{ .pieces = &chinese_zodiac, .pattern = .china, .continent = .asia, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
+    const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = .japan, .continent = .asia, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
+    const thailand: Style = .{ .pieces = &thai_zodiac, .pattern = .thailand, .continent = .asia, .field = 0x4B2A7BFF, .ornament = 0xF5C542FF, .icons = .{ .elephant, .tuk_tuk, .mango, .palm } };
+    const sweden: Style = .{ .pieces = &western_zodiac, .pattern = .sweden, .continent = .europe, .field = 0x0B5A94FF, .ornament = 0xFFCD00FF, .icons = .{ .horse, .sailboat, .moose, .strawberry } };
+    const germany: Style = .{ .pieces = &western_zodiac, .pattern = .germany, .continent = .europe, .field = 0x262626FF, .ornament = 0xF2B90FFF, .icons = .{ .pretzel, .beer, .bear, .castle } };
+    const france: Style = .{ .pieces = &western_zodiac, .pattern = .france, .continent = .europe, .field = 0x27408BFF, .ornament = 0xF0D98CFF, .icons = .{ .croissant, .wine, .palette, .baguette } };
+    const switzerland: Style = .{ .pieces = &western_zodiac, .pattern = .switzerland, .continent = .europe, .field = 0xC8281EFF, .ornament = 0xFFFFFFFF, .icons = .{ .mountain, .cheese, .chocolate, .cow } };
+    const czechia: Style = .{ .pieces = &western_zodiac, .pattern = .czechia, .continent = .europe, .field = 0x7A2331FF, .ornament = 0xF3E3C3FF, .icons = .{ .castle, .beer, .violin, .masks } };
+    const ukraine: Style = .{ .pieces = &western_zodiac, .pattern = .ukraine, .continent = .europe, .field = 0xF7F3E8FF, .ornament = 0xB3202AFF, .icons = .{ .sunflower, .wheat, .egg, .dumpling } };
 };
 
 /// Names run from the cheapest square to the most expensive.

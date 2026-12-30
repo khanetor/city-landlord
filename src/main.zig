@@ -1,6 +1,5 @@
 const std = @import("std");
 const rl = @import("raylib");
-const rg = @import("raygui");
 const rules = @import("rules");
 const ui = @import("ui.zig");
 const art = @import("art.zig");
@@ -14,12 +13,20 @@ const themes = rules.themes;
 const max_players = rules.max_players;
 const text = ui.text;
 const button = ui.button;
+const styledButton = ui.styledButton;
 const ink = ui.ink;
 
 const width = 1280;
 const height = 800;
 const panel_x = board_view.margin * 2 + board_view.size + 10;
 const panel_w = width - panel_x - 20;
+
+const city_rows = [_]struct { continent: rules.Continent, label: []const u8 }{
+    .{ .continent = .asia, .label = "Asia" },
+    .{ .continent = .europe, .label = "Europe" },
+    .{ .continent = .north_america, .label = "North America" },
+};
+const city_columns = 7;
 
 const default_names = [max_players][]const u8{ "Player 1", "Player 2", "Player 3", "Player 4", "Player 5", "Player 6" };
 
@@ -105,32 +112,42 @@ fn backdrop(theme: *const rules.Theme) void {
 
 fn setup(app: *App, seed: u64) bool {
     const theme = &themes[app.theme];
-    const accent = rl.getColor(theme.accent);
     backdrop(theme);
-    rl.drawRectangleRounded(.init(140, 30, 1000, 740), 0.03, 8, rl.getColor(theme.board));
-    ui.textCentered("CITY LANDLORD", 140, 48, 1000, 64, accent);
-    for ([_]f32{ 230, 330, 950, 1050 }, theme.style.icons) |x, which| art.icon(which, .init(x, 84), 76);
+    rl.drawRectangleRounded(.init(135, 32, 1010, 744), 0.06, 12, ui.outline);
+    rl.drawRectangleRounded(.init(140, 30, 1000, 736), 0.055, 12, rl.getColor(theme.board));
+    rl.drawRectangleRounded(.init(168, 47, 944, 82), 0.52, 12, ui.outline);
+    rl.drawRectangleRounded(.init(171, 49, 938, 73), 0.48, 12, rl.colorLerp(rl.getColor(theme.style.field), ui.outline, 0.65));
+    art.wallpaper(.init(382, 54, 516, 61), 34, rl.fade(rl.getColor(theme.style.ornament), 0.14));
+    ui.textCentered("CITY LANDLORD", 382, 56, 516, 54, ui.outline);
+    ui.textCentered("CITY LANDLORD", 382, 51, 516, 54, rl.getColor(0xffe28aff));
+    for ([_]f32{ 223, 309, 971, 1057 }, theme.style.icons) |x, which| art.icon(which, .init(x, 85), 60);
 
-    text("City", .{}, 200, 135, 24, ink);
-    for (themes, 0..) |t, i| {
-        const x: f32 = @floatFromInt(200 + (i % 5) * 178);
-        const y: f32 = @floatFromInt(168 + (i / 5) * 48);
-        if (i == app.theme) rl.drawRectangleRec(.init(x - 4, y - 4, 176, 44), accent);
-        if (button(true, x, y, 168, "{s}", .{t.name})) app.theme = i;
+    text("Choose a city", .{}, 200, 144, 23, ink);
+    for (city_rows, 0..) |row, line| {
+        const y: f32 = @floatFromInt(177 + line * 48);
+        rl.drawRectangleRounded(.init(190, y - 4, 900, 44), 0.45, 8, rl.fade(ui.outline, 0.08));
+        ui.textFit(row.label, 202, y + 8, 116, 18, ink);
+        const pitch = @divTrunc(764, city_columns);
+        var col: usize = 0;
+        for (themes, 0..) |t, i| {
+            if (t.style.continent != row.continent) continue;
+            const x: f32 = @floatFromInt(324 + col * pitch);
+            if (styledButton(if (i == app.theme) .selected else .neutral, true, x, y, pitch - 6, "{s}", .{t.name})) app.theme = i;
+            col += 1;
+        }
     }
 
     text("Players", .{}, 200, 335, 24, ink);
     for (2..max_players + 1) |n| {
         const x: f32 = @floatFromInt(300 + (n - 2) * 70);
-        if (n == app.count) rl.drawRectangleRec(.init(x - 4, 326, 68, 44), accent);
-        if (button(true, x, 330, 60, "{d}", .{n})) app.count = n;
+        if (styledButton(if (n == app.count) .selected else .neutral, true, x, 330, 60, "{d}", .{n})) app.count = n;
     }
     text("Pieces: {s}. Click a piece to change it. Everyone takes turns on this computer.", .{theme.style.pieces.name}, 200, 388, 18, ink);
     for (0..app.count) |i| drawSeat(app, i, @floatFromInt(200 + (i % 2) * 455), @floatFromInt(425 + (i / 2) * 72));
 
     musicButton(&app.music, 200, 690, 200);
-    if (button(true, 540, 690, 200, "Start game", .{})) app.start(seed);
-    return button(true, 880, 690, 200, "Quit", .{});
+    if (styledButton(.primary, true, 540, 690, 200, "Start game", .{})) app.start(seed);
+    return styledButton(.danger, true, 880, 690, 200, "Quit", .{});
 }
 
 fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
@@ -139,15 +156,16 @@ fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
 }
 
 fn drawSeat(app: *App, i: usize, x: f32, y: f32) void {
+    rl.drawRectangleRounded(.init(x - 7, y - 12, 427, 60), 0.48, 8, rl.fade(ui.outline, 0.08));
     const center: rl.Vector2 = .init(x + 28, y + 18);
     const hovered = rl.checkCollisionPointCircle(rl.getMousePosition(), center, 28);
     art.token(i, app.piece(i), center, if (hovered) 30 else 28);
     if (hovered and rl.isMouseButtonPressed(.left)) app.nextPiece(i);
 
     const editing = app.editing == i;
-    if (rg.textBox(.init(x + 68, y, 210, 36), &app.names[i], editing)) app.editing = if (editing) null else i;
-    if (!editing and app.names[i][0] == 0) text("{s}", .{default_names[i]}, x + 76, y + 9, 18, rl.fade(ink, 0.55));
-    if (button(true, x + 288, y, 122, "{s}", .{if (app.bots[i]) "Computer" else "Human"})) app.bots[i] = !app.bots[i];
+    if (ui.nameBox(.init(x + 68, y, 210, 36), &app.names[i], editing)) app.editing = if (editing) null else i;
+    if (!editing and app.names[i][0] == 0) text("{s}", .{default_names[i]}, x + 78, y + 9, 18, rl.fade(ink, 0.55));
+    if (styledButton(if (app.bots[i]) .neutral else .selected, true, x + 288, y, 122, "{s}", .{if (app.bots[i]) "Computer" else "Human"})) app.bots[i] = !app.bots[i];
 }
 
 fn play(app: *App, g: *Game) void {
@@ -208,7 +226,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     const half = (panel_w - 10) / 2;
 
     musicButton(&app.music, x + half + 10, 744, half);
-    if (button(true, x, 744, half, "{s}", .{if (app.confirm_quit) "Really quit this game?" else "Quit to menu"})) {
+    if (styledButton(if (app.confirm_quit) .danger else .neutral, true, x, 744, half, "{s}", .{if (app.confirm_quit) "Really quit this game?" else "Quit to menu"})) {
         if (app.confirm_quit) {
             app.game = null;
             return;
@@ -248,7 +266,7 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
             if (button(g.canGoBankrupt(), x, y + 30, half, "Declare bankruptcy", .{})) return g.goBankrupt();
         } else switch (g.phase) {
             .roll => {
-                if (button(true, x, y, half, "Roll dice (Space)", .{}) or space) {
+                if (styledButton(.primary, true, x, y, half, "Roll dice (Space)", .{}) or space) {
                     g.roll();
                     if (g.phase == .buy) app.selected = g.me().pos;
                     return;
@@ -259,10 +277,10 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
                 }
             },
             .buy => {
-                if (button(g.canBuy(), x, y, half, "Buy for {s}{d}", .{ cur, squares[g.me().pos].price })) return g.buy();
+                if (styledButton(.primary, g.canBuy(), x, y, half, "Buy for {s}{d}", .{ cur, squares[g.me().pos].price })) return g.buy();
                 if (button(true, x + half + 10, y, half, "Do not buy", .{})) return g.decline();
             },
-            .done => if (button(true, x, y, half, "End turn (Space)", .{}) or space) return g.endTurn(),
+            .done => if (styledButton(.primary, true, x, y, half, "End turn (Space)", .{}) or space) return g.endTurn(),
             .over => unreachable,
         }
         if (button(true, x, y + 84, half, "Trade...", .{})) {
@@ -371,6 +389,23 @@ fn drawTrade(app: *App, g: *Game) void {
 test {
     _ = cityscape;
     _ = @import("music.zig");
+}
+
+test "every city appears once and fits in its continent row" {
+    for (city_rows) |row| {
+        var count: usize = 0;
+        for (themes) |theme| {
+            if (theme.style.continent == row.continent) count += 1;
+        }
+        try std.testing.expect(count > 0 and count <= city_columns);
+    }
+    for (themes) |theme| {
+        var count: usize = 0;
+        for (city_rows) |row| {
+            if (theme.style.continent == row.continent) count += 1;
+        }
+        try std.testing.expectEqual(1, count);
+    }
 }
 
 test "changing a piece skips the ones already taken" {
