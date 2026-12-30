@@ -37,7 +37,8 @@ Use the Music button to mute or unmute the soundtrack. Use Quit on the start scr
 - `src/board_view.zig`: the board
 - `src/cityscape.zig`, `src/music.zig`: isometric street illustrations and original music generated in-game
 - `src/art.zig`, `src/ui.zig`: icons, patterns, text and buttons
-- `tools/art.py`: rebuilds the icon and pattern sheets; run it with [uv](https://docs.astral.sh/uv/)
+- `src/assets/icons.png`, `src/assets/patterns.png`: picture sheets; `src/icons.zig` and `src/themes.zig` list what is in
+  them, in order
 
 To add a city, add an entry to `src/themes.zig`. Street illustrations are stylized, not exact depictions of the locations.
 
