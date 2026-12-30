@@ -81,8 +81,10 @@ pub const Game = struct {
     doubles: u8 = 0,
     /// Who gets the current player's assets if they go bankrupt; null is the bank.
     creditor: ?u8 = null,
-    /// A computer player's proposal waiting for a human's answer.
+    /// A proposal from the current player, waiting for an answer from `offer.to`.
     offer: ?Trade = null,
+    /// Whether a computer player may propose a trade this turn. Not every turn, so humans are not asked constantly.
+    may_offer: bool = false,
     surprise: Deck = .{},
     fund: Deck = .{},
     prng: std.Random.DefaultPrng,
@@ -356,6 +358,7 @@ pub const Game = struct {
         g.phase = .roll;
         g.current = (g.current + 1) % g.count;
         while (g.me().bankrupt) g.current = (g.current + 1) % g.count;
+        g.may_offer = g.prng.random().uintLessThan(u8, 4) == 0;
         g.turn_opening_cash = g.me().cash;
         g.log = @splat(.{});
     }
@@ -397,7 +400,7 @@ pub const Game = struct {
 
     // Property
 
-    fn groupCount(g: *const Game, player: u8, group: u8) u8 {
+    pub fn groupCount(g: *const Game, player: u8, group: u8) u8 {
         var n: u8 = 0;
         for (g.lots, squares) |lot, s| n += @intFromBool(s.ownable() and s.group == group and lot.owner == player);
         return n;
@@ -541,27 +544,24 @@ pub const Game = struct {
         return total;
     }
 
-    /// A computer player takes a deal that helps it at least as much as the proposer.
-    pub fn botAccepts(g: *const Game, t: Trade) bool {
+    /// Whether a deal helps the other player at least as much as the current one, by list prices.
+    pub fn isFair(g: *const Game, t: Trade) bool {
         var after = g.*;
         after.trade(t);
         const gain = after.worth(t.to) - g.worth(t.to);
         return gain >= 0 and gain >= after.worth(g.current) - g.worth(g.current);
     }
 
-    // Computer players
-
-    /// Looks for a lot in a group the current player is collecting, at the lowest price a computer would accept.
-    fn botOffer(g: *Game) ?Trade {
-        for (g.lots, squares, 0..) |lot, s, sq| {
-            const owner = lot.owner orelse continue;
-            const held = g.groupCount(g.current, s.group);
-            if (owner == g.current or held == 0 or held < g.groupCount(owner, s.group)) continue;
-            var t: Trade = .{ .to = owner };
-            t.lots[sq] = true;
-            while (g.me().cash - t.cash >= 100 and g.canTrade(t)) : (t.cash += 10) {
-                if (g.botAccepts(t)) return t;
-            }
+    /// The lowest fair price for a lot in a group the current player is collecting, if they can afford it.
+    pub fn fairOffer(g: *Game, sq: u8) ?Trade {
+        const group = squares[sq].group;
+        const owner = g.lots[sq].owner orelse return null;
+        const held = g.groupCount(g.current, group);
+        if (owner == g.current or held == 0 or held < g.groupCount(owner, group)) return null;
+        var t: Trade = .{ .to = owner };
+        t.lots[sq] = true;
+        while (g.me().cash - t.cash >= 100 and g.canTrade(t)) : (t.cash += 10) {
+            if (g.isFair(t)) return t;
         }
         return null;
     }
@@ -570,35 +570,6 @@ pub const Game = struct {
         const t = g.offer.?;
         g.offer = null;
         if (accept) g.trade(t) else g.say("{s} declines the trade", .{g.players[t.to].name});
-    }
-
-    /// Takes one action, so the caller can pace the turn.
-    pub fn botStep(g: *Game) void {
-        assert(g.offer == null);
-        const p = g.me();
-        if (p.cash < 0) {
-            for (0..40) |i| if (g.canSell(@intCast(i))) return g.sell(@intCast(i));
-            for (0..40) |i| if (g.canMortgage(@intCast(i))) return g.mortgage(@intCast(i));
-            return g.goBankrupt();
-        }
-        for (0..40) |i| {
-            const sq: u8 = @intCast(i);
-            if (g.canBuild(sq) and p.cash - squares[sq].house_cost >= 200) return g.build(sq);
-            if (g.canRedeem(sq) and p.cash - redeemCost(sq) >= 400) return g.redeem(sq);
-        }
-        switch (g.phase) {
-            .buy => if (p.cash - squares[p.pos].price >= 50) g.buy() else g.decline(),
-            .roll => if (g.canUseJailCard()) g.useJailCard() else g.roll(),
-            .done => {
-                // Not every turn, so humans are not asked constantly.
-                if (g.prng.random().uintLessThan(u8, 4) == 0) if (g.botOffer()) |t| {
-                    if (g.players[t.to].bot) g.trade(t) else g.offer = t;
-                    return;
-                };
-                g.endTurn();
-            },
-            .over => {},
-        }
     }
 };
 
@@ -755,58 +726,29 @@ test "bankruptcy hands the creditor only what the debtor had" {
     try expectEqual(.roll, g.phase);
 }
 
-test "bots price a trade that completes a group" {
+test "a fair trade pays for completing a group" {
     var g = testGame();
     g.lots[1].owner = 0;
     g.lots[3].owner = 1;
     var t: Trade = .{ .to = 1, .cash = 60 };
     t.lots[3] = true;
-    try expect(!g.botAccepts(t));
+    try expect(!g.isFair(t));
     t.cash = 200;
-    try expect(g.botAccepts(t));
+    try expect(g.isFair(t));
     g.trade(t);
     try expectEqual(0, g.lots[3].owner);
     try expectEqual(1700, g.players[1].cash);
 }
 
-test "a computer offers a human a price for the missing lot" {
-    var g: Game = .init(&themes[0], &.{ .{ .name = "Bot", .bot = true }, .{ .name = "Ann" } }, 1);
+test "the offer for a missing lot is above its list price" {
+    var g = testGame();
     g.lots[37].owner = 0;
     g.lots[39].owner = 1;
-    g.phase = .done;
-    while (g.current == 0 and g.offer == null) {
-        g.botStep();
-        if (g.current == 1) {
-            g.current = 0;
-            g.phase = .done;
-        }
-    }
+    g.offer = g.fairOffer(39);
     const cash = g.offer.?.cash;
     try expect(cash > squares[39].price);
     g.answerOffer(true);
     try expectEqual(0, g.lots[39].owner);
     try expectEqual(1500 + cash, g.players[1].cash);
     try expectEqual(null, g.offer);
-}
-
-test "computer players can play whole games without breaking the rules" {
-    var finished: usize = 0;
-    for (0..200) |seed| {
-        const count = 2 + seed % 5;
-        const seats: [max_players]Seat = @splat(.{ .name = "Bot", .bot = true });
-        var g: Game = .init(&themes[seed % themes.len], seats[0..count], seed);
-        for (0..20_000) |_| {
-            g.botStep();
-            for (g.players[0..count], 0..) |p, i| {
-                if (i != g.current) try expect(p.cash >= 0);
-                for (g.lots) |lot| if (lot.owner == @as(u8, @intCast(i))) try expect(!p.bankrupt);
-            }
-            for (g.lots) |lot| try expect(!lot.mortgaged or lot.houses == 0);
-            if (g.phase == .over) {
-                finished += 1;
-                break;
-            }
-        }
-    }
-    try expect(finished >= 190);
 }
