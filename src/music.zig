@@ -74,9 +74,10 @@ pub const Music = struct {
     }
 
     pub fn cashChange(m: *Music, change: i32) void {
-        if (!m.ready or m.muted or change == 0 or m.pending_len == m.pending.len) return;
+        if (!m.ready or m.muted or change == 0) return;
         const cue: CashCue = if (change > 0) .gain else .loss;
         if (m.cues[@backingInt(cue)] == null) return;
+        if (m.pending_len == m.pending.len) _ = m.popCue();
         m.pending[m.pending_len] = cue;
         m.pending_len += 1;
     }
@@ -94,15 +95,23 @@ pub const Music = struct {
         for (m.cues) |cue| if (cue) |s| {
             if (rl.isSoundPlaying(s)) return;
         };
-        rl.playSound(m.cues[@backingInt(m.pending[0])].?);
+        rl.playSound(m.cues[@backingInt(m.popCue())].?);
+    }
+
+    fn popCue(m: *Music) CashCue {
+        const cue = m.pending[0];
         m.pending_len -= 1;
         std.mem.copyForwards(CashCue, m.pending[0..m.pending_len], m.pending[1 .. m.pending_len + 1]);
+        return cue;
     }
 };
 
 fn load(frames: usize, volume: f32) ?rl.Sound {
     const s = rl.loadSoundFromWave(.{ .frameCount = @intCast(frames), .sampleRate = rate, .sampleSize = 16, .channels = 1, .data = &pcm });
-    if (!rl.isSoundValid(s)) return null;
+    if (!rl.isSoundValid(s)) {
+        rl.unloadSound(s);
+        return null;
+    }
     rl.setSoundVolume(s, volume);
     return s;
 }
@@ -171,6 +180,21 @@ fn render(s: Score, city: []const u8) usize {
     return out.len;
 }
 
+test "cash cues keep the newest events in order when the queue fills" {
+    const stub = std.mem.zeroes(rl.Sound);
+    var music: Music = .{ .ready = true, .cues = .{ stub, stub } };
+    for (0..music.pending.len - 1) |_| music.cashChange(-1);
+    music.cashChange(200);
+    music.cashChange(-200);
+    music.cashChange(0);
+    music.muted = true;
+    music.cashChange(100);
+    try std.testing.expectEqual(music.pending.len, music.pending_len);
+    for (0..music.pending.len - 2) |_| try std.testing.expectEqual(.loss, music.popCue());
+    try std.testing.expectEqual(.gain, music.popCue());
+    try std.testing.expectEqual(.loss, music.popCue());
+}
+
 test "cash cues have distinct waveforms with silent endpoints" {
     const n = renderCue(.gain);
     try std.testing.expectEqual(0, pcm[0]);
@@ -178,6 +202,7 @@ test "cash cues have distinct waveforms with silent endpoints" {
     try std.testing.expect(std.mem.indexOfNone(i16, pcm[0..n], &.{0}) != null);
     const gain = pcm[0 .. rate / 20].*;
     try std.testing.expectEqual(n, renderCue(.loss));
+    try std.testing.expect(std.mem.indexOfNone(i16, pcm[0..n], &.{0}) != null);
     try std.testing.expect(!std.mem.eql(i16, &gain, pcm[0..gain.len]));
     try std.testing.expectEqual(0, pcm[n - 1]);
 }

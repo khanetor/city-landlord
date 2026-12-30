@@ -27,8 +27,9 @@ click the piece to change it, and choose Human or Computer. The pieces depend on
 Chinese zodiac. Everyone takes turns on the same computer.
 
 Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
-The activity panel shows only the current turn, with gains, losses and the net cash change. Each cash event plays a short
-cue. Use the Audio button to mute or unmute the soundtrack and cues. Use Quit on the start screen to close the game.
+The activity panel shows only the current turn, with gains, losses and the net cash change. Pass Start or land on a square
+that costs you money and you'll hear a short cue. If several cues pile up, the newest take priority.
+Use Audio to mute the soundtrack and cues, or Quit on the start screen to close the game.
 
 - `src/game.zig`: rules and computer players, with no drawing code
 - `src/board.zig`: prices, rents and cards
@@ -40,7 +41,8 @@ cue. Use the Audio button to mute or unmute the soundtrack and cues. Use Quit on
 - `src/assets/icons.png`, `src/assets/patterns.png`: picture sheets; `src/icons.zig` and `src/themes.zig` list what is in
   them, in order
 
-To add a city, add an entry to `src/themes.zig`. Street illustrations are stylized, not exact depictions of the locations.
+To add a city, add an entry to `src/themes.zig` and update the expected city count there. The setup screen has room for
+seven cities per continent row. Street illustrations are stylized, not exact depictions of the locations.
 
 A property nobody buys is not auctioned, and houses are unlimited.
 

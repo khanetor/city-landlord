@@ -46,6 +46,8 @@ const App = struct {
     confirm_quit: bool = false,
     /// Where each token is drawn while it walks to its real square.
     shown: [max_players]u8 = @splat(0),
+    move_index: usize = 0,
+    move_revision: usize = 0,
     timer: f32 = 0,
     music: Music = .{},
 
@@ -59,6 +61,8 @@ const App = struct {
         for (seats[0..app.count], 0..) |*seat, i| seat.* = .{ .name = app.name(i), .bot = app.bots[i] };
         app.game = .init(&themes[app.theme], seats[0..app.count], seed);
         app.shown = @splat(0);
+        app.move_index = 0;
+        app.move_revision = 0;
         app.editing = null;
         app.selected = null;
         app.trade = null;
@@ -151,7 +155,8 @@ fn setup(app: *App, seed: u64) bool {
 }
 
 fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
-    const label = if (!music.ready) "Audio unavailable" else if (music.muted) "Audio: off" else "Audio: on";
+    const limited = music.cues[0] == null or music.cues[1] == null or (music.theme != null and music.sound == null);
+    const label = if (!music.ready) "Audio unavailable" else if (music.muted) "Audio: off" else if (limited) "Audio: limited" else "Audio: on";
     if (button(music.ready, x, y, w, "{s}", .{label})) music.toggle();
 }
 
@@ -186,23 +191,40 @@ fn play(app: *App, g: *Game) void {
 
     rl.drawRectangleRounded(.init(panel_x - 10, board_view.margin, panel_w + 20, board_view.size), 0.03, 8, rl.getColor(g.theme.board));
     drawPlayers(app, g);
+    if (!walking) {
+        g.move_count = 0;
+        app.move_index = 0;
+    }
     const revision = g.log_revision;
     drawActions(app, g, walking);
-    if (app.game != null) for (g.activitySince(revision)) |entry| app.music.cashChange(entry.cash_change);
+    if (app.game != null and revision != g.log_revision) {
+        app.move_revision = revision;
+        playCues(app, g);
+    }
+}
+
+fn playCues(app: *App, g: *const Game) void {
+    for (g.activitySince(app.move_revision)) |entry| {
+        if (entry.move_count == app.move_index) app.music.cashChange(entry.cash_change);
+    }
 }
 
 fn walkTokens(app: *App, g: *const Game) bool {
-    var walking = false;
-    for (app.shown[0..g.count], g.players[0..g.count]) |*shown, p| {
-        if (shown.* == p.pos) continue;
-        walking = true;
-        if (app.timer < 0.07) continue;
-        const ahead = (p.pos + 40 - shown.*) % 40;
-        // shortcut: infer short backward moves from the destination; track waypoints if animating each card step.
-        shown.* = if (p.jail_turn > 0) p.pos else if (ahead >= 37) (shown.* + 39) % 40 else (shown.* + 1) % 40;
+    if (app.move_index == g.move_count) return false;
+    if (app.timer < 0.07) return true;
+    app.timer = 0;
+    const move = g.moves[app.move_index];
+    const shown = &app.shown[g.current];
+    shown.* = switch (move.kind) {
+        .forward => (shown.* + 1) % 40,
+        .backward => (shown.* + 39) % 40,
+        .jump => move.square,
+    };
+    if (shown.* == move.square) {
+        app.move_index += 1;
+        playCues(app, g);
     }
-    if (walking and app.timer >= 0.07) app.timer = 0;
-    return walking;
+    return true;
 }
 
 fn drawPlayers(app: *const App, g: *const Game) void {
@@ -411,20 +433,36 @@ test "every city appears once and fits in its continent row" {
     }
 }
 
-test "token walking completes short backward moves and wraps past Start" {
+test "token walks to the landed square before following a backward card" {
     var app: App = .{};
     app.start(0);
     const g = &app.game.?;
-    for ([_]u8{ 34, 36, 0, 39 }, [_]u8{ 33, 33, 39, 1 }, [_]u8{ 1, 3, 1, 2 }) |from, to, steps| {
-        app.shown[0] = from;
-        g.players[0].pos = to;
-        for (0..steps) |_| {
-            app.timer = 1;
-            try std.testing.expect(walkTokens(&app, g));
-        }
-        try std.testing.expectEqual(to, app.shown[0]);
-        try std.testing.expect(!walkTokens(&app, g));
+    app.shown[0] = 34;
+    g.moves[0] = .{ .square = 36, .kind = .forward };
+    g.moves[1] = .{ .square = 33, .kind = .backward };
+    g.move_count = 2;
+    for ([_]u8{ 35, 36, 35, 34, 33 }) |square| {
+        app.timer = 1;
+        try std.testing.expect(walkTokens(&app, g));
+        try std.testing.expectEqual(square, app.shown[0]);
     }
+    try std.testing.expect(!walkTokens(&app, g));
+}
+
+test "a forward card walks through Start rather than stepping backward" {
+    var app: App = .{};
+    app.start(0);
+    const g = &app.game.?;
+    app.shown[0] = 39;
+    g.moves[0] = .{ .square = 0, .kind = .forward };
+    g.moves[1] = .{ .square = 38, .kind = .forward };
+    g.move_count = 2;
+    for (0..39) |i| {
+        app.timer = 1;
+        try std.testing.expect(walkTokens(&app, g));
+        try std.testing.expectEqual(i, app.shown[0]);
+    }
+    try std.testing.expect(!walkTokens(&app, g));
 }
 
 test "changing a piece skips the ones already taken" {

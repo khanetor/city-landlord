@@ -47,10 +47,16 @@ pub const Line = struct {
     buf: [160]u8 = undefined,
     len: usize = 0,
     cash_change: i32 = 0,
+    move_count: usize = 0,
 
     pub fn text(l: *const Line) []const u8 {
         return l.buf[0..l.len];
     }
+};
+
+const Move = struct {
+    square: u8,
+    kind: enum { forward, backward, jump },
 };
 
 const Deck = struct {
@@ -83,6 +89,8 @@ pub const Game = struct {
     /// Oldest line first.
     log: [12]Line = @splat(.{}),
     log_revision: usize = 0,
+    moves: [4]Move = undefined,
+    move_count: usize = 0,
 
     pub fn init(theme: *const Theme, seats: []const Seat, seed: u64) Game {
         assert(seats.len >= 2 and seats.len <= max_players);
@@ -127,11 +135,13 @@ pub const Game = struct {
         const line = &g.log[g.log.len - 1];
         line.len = (std.fmt.bufPrint(&line.buf, fmt, args) catch unreachable).len;
         line.cash_change = change;
+        line.move_count = g.move_count;
         g.log_revision += 1;
     }
 
+    /// Recent events after a revision from this game. Cash changes are from the acting player's perspective.
     pub fn activitySince(g: *const Game, revision: usize) []const Line {
-        const count = @min(g.log_revision - revision, g.log.len);
+        const count = @min(g.log_revision -| revision, g.log.len);
         return g.log[g.log.len - count ..];
     }
 
@@ -148,6 +158,7 @@ pub const Game = struct {
 
     fn play(g: *Game, a: u8, b: u8) void {
         assert(g.canRoll());
+        g.move_count = 0;
         g.dice = .{ a, b };
         const p = g.me();
         if (p.jail_turn > 0) {
@@ -185,15 +196,23 @@ pub const Game = struct {
     fn moveTo(g: *Game, sq: u8) void {
         const p = g.me();
         if (sq < p.pos) {
+            g.recordMove(.{ .square = 0, .kind = .forward });
             p.cash += salary;
             g.sayCash(salary, "{s} collects salary at Start", .{p.name});
         }
-        p.pos = sq;
+        g.recordMove(.{ .square = sq, .kind = .forward });
+    }
+
+    fn recordMove(g: *Game, move: Move) void {
+        if (g.me().pos == move.square) return;
+        g.me().pos = move.square;
+        g.moves[g.move_count] = move;
+        g.move_count += 1;
     }
 
     fn goToJail(g: *Game) void {
         const p = g.me();
-        p.pos = board.jail;
+        g.recordMove(.{ .square = board.jail, .kind = .jump });
         p.jail_turn = 1;
         g.doubles = 0;
         g.phase = .done;
@@ -255,7 +274,7 @@ pub const Game = struct {
             },
             .back => |n| {
                 g.say("{s}: {s}", .{ deck, card.text });
-                p.pos -= n;
+                g.recordMove(.{ .square = p.pos - n, .kind = .backward });
                 return g.land(false);
             },
             .cash => |amount| {
@@ -333,6 +352,7 @@ pub const Game = struct {
 
     fn nextPlayer(g: *Game) void {
         g.doubles = 0;
+        g.move_count = 0;
         g.phase = .roll;
         g.current = (g.current + 1) % g.count;
         while (g.me().bankrupt) g.current = (g.current + 1) % g.count;
@@ -617,8 +637,28 @@ test "passing Start and landing on tax records both cash events" {
     try expectEqual(3, entries.len);
     try expectEqual(200, entries[0].cash_change);
     try expectEqual(-200, entries[2].cash_change);
+    try expectEqual(0, g.moves[entries[0].move_count - 1].square);
+    try expectEqual(4, g.moves[entries[2].move_count - 1].square);
     try expectEqual(0, g.turnCashChange());
     try expectEqual(0, g.activitySince(g.log_revision).len);
+}
+
+test "advance and back cards record the actual direction" {
+    var g = testGame();
+    for (board.surprise, 0..) |card, i| {
+        if (card.effect == .go_to and card.effect.go_to == 39) g.surprise.order[0] = @intCast(i);
+        if (card.effect == .back) g.surprise.order[1] = @intCast(i);
+    }
+    g.play(1, 6);
+    try expectEqual(2, g.move_count);
+    try expectEqual(Move{ .square = 7, .kind = .forward }, g.moves[0]);
+    try expectEqual(Move{ .square = 39, .kind = .forward }, g.moves[1]);
+    g.decline();
+    g.endTurn();
+    g.me().pos = 34;
+    g.play(1, 1);
+    try expectEqual(36, g.moves[0].square);
+    try expectEqual(Move{ .square = 33, .kind = .backward }, g.moves[1]);
 }
 
 test "buying, group rent and houses" {
