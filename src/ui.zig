@@ -46,6 +46,14 @@ pub fn init() !void {
     rg.setStyle(.default, .text_color_normal, @bitCast(@as(u32, 0x1E1E24FF)));
     rg.setStyle(.default, .text_color_focused, @bitCast(@as(u32, 0x1E1E24FF)));
     rg.setStyle(.default, .text_color_pressed, @bitCast(@as(u32, 0x1E1E24FF)));
+    rg.setStyle(.listview, .list_items_height, list_row - 2);
+    rg.setStyle(.listview, .list_items_spacing, 2);
+    rg.setStyle(.listview, .list_items_border_width, 0);
+    rg.setStyle(.listview, .border_width, 0);
+    rg.setStyle(.listview, .text_alignment, 0);
+    rg.setStyle(.listview, .text_padding, 8);
+    rg.setStyle(.listview, .base_color_focused, @bitCast(@as(u32, 0xFFF4DFFF)));
+    rg.setStyle(.listview, .base_color_pressed, @bitCast(@as(u32, 0x8CE7F6FF)));
 }
 
 pub fn deinit() void {
@@ -165,4 +173,20 @@ pub fn nameBox(bounds: rl.Rectangle, name: [:0]u8, editing: bool) bool {
     rl.drawRectangleRounded(bounds, 0.45, 8, if (editing) rl.getColor(0x2876a3ff) else outline);
     rl.drawRectangleRounded(.init(bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4), 0.45, 8, .ray_white);
     return rg.textBox(bounds, name, editing);
+}
+
+pub fn panel(bounds: rl.Rectangle) void {
+    rl.drawRectangleRec(bounds, outline);
+    rl.drawRectangleRec(.init(bounds.x + 2, bounds.y + 2, bounds.width - 4, bounds.height - 4), .ray_white);
+}
+
+pub const list_row = 32;
+
+/// Returns the item that was clicked.
+pub fn listBox(bounds: rl.Rectangle, items: [][*:0]u8, scroll: *i32, active: i32) ?usize {
+    panel(bounds);
+    var selected = active;
+    var hovered: i32 = -1;
+    _ = rg.listViewEx(.init(bounds.x + 2, bounds.y + 1, bounds.width - 4, bounds.height - 2), items, scroll, &selected, &hovered);
+    return if (hovered >= 0 and rl.isMouseButtonPressed(.left)) @intCast(hovered) else null;
 }

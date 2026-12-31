@@ -41,7 +41,8 @@ ollama pull d1:3b
 ```
 
 The game uses that model at `http://localhost:11434` unless you change it. Open AI settings on the start screen to enter
-another server URL, a token if the server needs one, and the model name. They are saved in `city-landlord/settings.json`
+another server URL, a token if the server needs one, and the model. Click the Model box to choose from the models the server
+has; you can also type a name. On Ollama only decision models are listed. The settings are saved in `city-landlord/settings.json`
 under `~/Library/Application Support` on macOS, `~/.config` on Linux and `%APPDATA%` on Windows. The token is stored there as
 plain text, readable only by your user account on macOS and Linux.
 

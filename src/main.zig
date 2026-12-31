@@ -53,7 +53,7 @@ const App = struct {
     timer: f32 = 0,
     music: Music = .{},
     settings: Settings = .{},
-    /// The settings before the player changed them.
+    /// Has the server the token belongs to.
     old_settings: Settings = .{},
     show_settings: bool = false,
     /// The settings box being typed in.
@@ -61,6 +61,9 @@ const App = struct {
     settings_notice: ?[]const u8 = null,
     save_failed: bool = false,
     client: systemone.Client = undefined,
+    /// The models at the URL in the settings; null while the server has not answered.
+    models: ?systemone.Models = null,
+    models_scroll: i32 = 0,
     /// The model is answering a test question before the game starts.
     checking: bool = false,
     /// Why the model did not answer.
@@ -160,6 +163,7 @@ pub fn main(init: std.process.Init) !void {
         defer rl.endDrawing();
         if (app.show_settings) {
             if (drawSettings(&app)) saveSettings(&app, init);
+            if (!app.show_settings) app.client.cancel();
         } else if (app.game) |*g| {
             play(&app, g);
         } else {
@@ -207,6 +211,19 @@ fn droppedToken(app: *App) bool {
     return true;
 }
 
+fn findModels(app: *App) void {
+    app.client.cancel();
+    app.settings_notice = null;
+    _ = droppedToken(app);
+    // From here on the token has been used with this URL.
+    app.old_settings = app.settings;
+    app.models = null;
+    app.models_scroll = 0;
+    app.client.askModels(app.settings.getUrl(), app.settings.getToken()) catch |err| {
+        app.models = .{ .failure = app.client.explain(err) };
+    };
+}
+
 fn saveSettings(app: *App, init: std.process.Init) void {
     if (droppedToken(app)) return;
     app.settings.save(init.io, init.gpa, init.environ_map) catch {
@@ -228,8 +245,12 @@ fn drawSettings(app: *App) bool {
     const fields = [_]struct { [:0]u8, []const u8, []const u8 }{
         .{ &s.url, "Server URL", "Required. A local Ollama is at http://localhost:11434." },
         .{ &s.token, "Token", "Leave empty when the server needs none, like a local Ollama." },
-        .{ &s.model, "Model", "Required. For a local Ollama, first run: ollama pull d1:3b" },
+        .{ &s.model, "Model", "Required. Choose one of the server's models or type a name. For a local Ollama, first run: ollama pull d1:3b" },
     };
+    const model_field = 2;
+    const was_choosing = app.editing_setting == model_field;
+    const list = modelList(app);
+    const over_list = was_choosing and list.height > 0 and rl.checkCollisionPointRec(rl.getMousePosition(), list);
     for (fields, 0..) |field, i| {
         const value, const label, const hint = field;
         const y: f32 = @floatFromInt(262 + i * 110);
@@ -243,14 +264,49 @@ fn drawSettings(app: *App) bool {
         const pasting = editing and pasteKey();
         if (pasting) app.settings_notice = paste(value);
         // Without the paste key the box would add the same text again.
-        if (ui.nameBox(bounds, shown, editing and !pasting) and !pasting) app.editing_setting = if (editing) null else i;
+        if (ui.nameBox(bounds, shown, editing and !pasting) and !pasting and !over_list) app.editing_setting = if (editing) null else i;
     }
+    rl.drawTriangle(.init(1052, 522), .init(1059, 531), .init(1066, 522), ink);
     if (rl.isKeyPressed(.tab)) app.editing_setting = if (app.editing_setting) |i| (i + 1) % fields.len else 0;
 
     if (app.settings_notice) |notice| ui.textFit(notice, 200, 606, 880, 18, .red);
     if (s.tokenExposed()) ui.textFit(exposed_token, 200, 634, 880, 18, .red);
     if (app.save_failed and button(true, 880, 690, 200, "Continue", .{})) app.show_settings = droppedToken(app);
-    return styledButton(.primary, true, 540, 690, 200, "Save", .{});
+    const save = styledButton(.primary, true, 540, 690, 200, "Save", .{});
+    if (app.editing_setting == model_field) {
+        if (!was_choosing) findModels(app);
+        drawModels(app);
+    }
+    return save;
+}
+
+/// Where the list of models opens; it has no height without models.
+fn modelList(app: *const App) rl.Rectangle {
+    const rows: usize = if (app.models) |models| switch (models) {
+        .names => |names| @min(names.len, 4),
+        .failure => 0,
+    } else 0;
+    return .init(200, 548, 880, if (rows == 0) 0 else @floatFromInt(rows * ui.list_row + 4));
+}
+
+fn drawModels(app: *App) void {
+    if (app.models == null) app.models = app.client.pollModels();
+    const message = if (app.models) |models| switch (models) {
+        .names => |names| {
+            var active: i32 = -1;
+            for (names, 0..) |name, i| if (std.mem.eql(u8, std.mem.span(name), app.settings.getModel())) {
+                active = @intCast(i);
+            };
+            if (ui.listBox(modelList(app), names, &app.models_scroll, active)) |i| {
+                app.settings.model = app.client.names[i];
+                app.editing_setting = null;
+            }
+            return;
+        },
+        .failure => |failure| failure,
+    } else "Looking for models...";
+    ui.panel(.init(200, 548, 880, 36));
+    ui.textFit(message, 210, 557, 860, 18, if (app.models == null) ink else .red);
 }
 
 fn pasteKey() bool {
@@ -625,6 +681,21 @@ test "every city appears once and fits in its continent row" {
             if (theme.style.continent == row.continent) count += 1;
         }
         try std.testing.expectEqual(1, count);
+    }
+}
+
+test "looking for models never sends a token to another server" {
+    var app: App = .{ .client = .{ .io = std.testing.io, .gpa = std.testing.allocator } };
+    defer app.client.cancel();
+    const s = &app.settings;
+    for ([_][]const u8{ "first", "second" }, [_][]const u8{ "http://127.0.0.1:1", "http://127.0.0.1:2" }) |token, url| {
+        @memcpy(s.url[0..url.len], url);
+        s.url[url.len] = 0;
+        findModels(&app);
+        try std.testing.expectEqualStrings("", s.getToken());
+        @memcpy(s.token[0..token.len], token);
+        findModels(&app);
+        try std.testing.expectEqualStrings(token, s.getToken());
     }
 }
 

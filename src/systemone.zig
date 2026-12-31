@@ -2,8 +2,11 @@
 
 const std = @import("std");
 const max_request = @import("rules").bot.max_request;
+const Settings = @import("settings.zig").Settings;
 
 const path = "/v1/systemone";
+/// shortcut: later models are left out, raise it when a server has more.
+const max_models = 256;
 /// Loading a large model for the first time takes a while.
 const timeout_seconds = 60;
 
@@ -14,6 +17,13 @@ pub const Answer = union(enum) {
     failure: []const u8,
 };
 
+pub const Models = union(enum) {
+    /// As zero-terminated strings, for the list on the settings screen. Never empty.
+    names: [][*:0]u8,
+    /// Why there are none, in words for the player.
+    failure: []const u8,
+};
+
 /// Runs one request at a time. Do not move it while a request runs.
 pub const Client = struct {
     io: std.Io,
@@ -21,36 +31,56 @@ pub const Client = struct {
     /// The caller writes the request here before calling `ask`.
     body: [max_request]u8 = undefined,
     url: [320]u8 = undefined,
+    fallback_url: [320]u8 = undefined,
     authorization: [600]u8 = undefined,
-    reply: [16 * 1024]u8 = undefined,
+    reply: [128 * 1024]u8 = undefined,
     reply_len: usize = 0,
     /// Holds the text of the latest answer.
     text: [160]u8 = undefined,
+    /// The models the server listed last.
+    names: [max_models]@FieldType(Settings, "model") = undefined,
+    name_list: [max_models][*:0]u8 = undefined,
     pending: ?std.Io.Future(anyerror!std.http.Status) = null,
     done: std.atomic.Value(bool) = .init(false),
     started: std.Io.Timestamp = undefined,
 
     /// `url` is the address of the server, with or without the API path. An empty `token` sends none.
     pub fn ask(c: *Client, url: []const u8, token: []const u8, body_len: usize) !void {
+        const endpoint = try writeEndpoint(&c.url, url, path);
+        try c.begin(endpoint, endpoint, token, c.body[0..body_len]);
+    }
+
+    /// Asks which models the server has. Get them with `pollModels`.
+    pub fn askModels(c: *Client, url: []const u8, token: []const u8) !void {
+        // Only Ollama's own list says which models can make decisions.
+        const endpoint = try writeEndpoint(&c.url, url, "/api/tags");
+        try c.begin(endpoint, try writeEndpoint(&c.fallback_url, url, "/v1/models"), token, null);
+    }
+
+    fn begin(c: *Client, url: []const u8, fallback_url: []const u8, token: []const u8, body: ?[]u8) !void {
         std.debug.assert(c.pending == null);
-        const endpoint = try writeEndpoint(&c.url, url);
         const authorization: std.http.Client.Request.Headers.Value = if (token.len == 0) .default else .{
             .override = try std.fmt.bufPrint(&c.authorization, "Bearer {s}", .{token}),
         };
         c.done.store(false, .monotonic);
         c.started = std.Io.Clock.awake.now(c.io);
-        c.pending = try c.io.concurrent(send, .{ c, endpoint, authorization, c.body[0..body_len] });
+        c.pending = try c.io.concurrent(run, .{ c, url, fallback_url, authorization, body });
+    }
+
+    fn run(c: *Client, url: []const u8, fallback_url: []const u8, authorization: std.http.Client.Request.Headers.Value, body: ?[]u8) anyerror!std.http.Status {
+        defer c.done.store(true, .release);
+        const status = try c.send(url, authorization, body);
+        return if (body == null and status != .ok) c.send(fallback_url, authorization, null) else status;
     }
 
     /// Not `http.fetch`, because Zig 0.17.1 panics there when a reply breaks off halfway.
-    fn send(c: *Client, url: []const u8, authorization: std.http.Client.Request.Headers.Value, body: []u8) anyerror!std.http.Status {
-        defer c.done.store(true, .release);
+    fn send(c: *Client, url: []const u8, authorization: std.http.Client.Request.Headers.Value, body: ?[]u8) anyerror!std.http.Status {
         const uri = try std.Uri.parse(url);
         if (!std.ascii.eqlIgnoreCase(uri.scheme, "http") and !std.ascii.eqlIgnoreCase(uri.scheme, "https")) return error.UnsupportedUriScheme;
         // A new connection each time: the server may have closed an idle one between turns.
         var http: std.http.Client = .{ .allocator = c.gpa, .io = c.io };
         defer http.deinit();
-        var request = try http.request(.POST, uri, .{
+        var request = try http.request(if (body == null) .GET else .POST, uri, .{
             .redirect_behavior = .unhandled,
             .keep_alive = false,
             .headers = .{
@@ -60,7 +90,7 @@ pub const Client = struct {
             },
         });
         defer request.deinit();
-        try request.sendBodyComplete(body);
+        if (body) |b| try request.sendBodyComplete(b) else try request.sendBodiless();
         var response = try request.receiveHead(&.{});
         var transfer: [64]u8 = undefined;
         c.reply_len = try response.reader(&transfer).readSliceShort(&c.reply);
@@ -69,16 +99,25 @@ pub const Client = struct {
 
     /// The answer once it has arrived. The text is valid until the next request.
     pub fn poll(c: *Client) ?Answer {
+        const status = (c.finished() orelse return null) catch |err| return .{ .failure = c.explain(err) };
+        return c.read(status);
+    }
+
+    /// The models once the server has listed them. They are valid until the next `askModels`.
+    pub fn pollModels(c: *Client) ?Models {
+        const status = (c.finished() orelse return null) catch |err| return .{ .failure = c.explain(err) };
+        return c.readModels(status);
+    }
+
+    fn finished(c: *Client) ?anyerror!std.http.Status {
         const pending = &(c.pending orelse return null);
         if (!c.done.load(.acquire)) {
             if (c.started.untilNow(c.io, .awake).toSeconds() < timeout_seconds) return null;
             c.cancel();
-            return .{ .failure = std.fmt.comptimePrint("The server did not answer within {d} seconds.", .{timeout_seconds}) };
+            return error.Timeout;
         }
-        const result = pending.await(c.io);
-        c.pending = null;
-        const status = result catch |err| return .{ .failure = c.explain(err) };
-        return c.read(status);
+        defer c.pending = null;
+        return pending.await(c.io);
     }
 
     pub fn cancel(c: *Client) void {
@@ -105,6 +144,42 @@ pub const Client = struct {
         return .{ .failure = std.fmt.bufPrint(&c.text, "The server answered with HTTP status {d}.", .{@backingInt(status)}) catch unreachable };
     }
 
+    fn readModels(c: *Client, status: std.http.Status) Models {
+        const Reply = struct {
+            /// From Ollama.
+            models: ?[]const struct { name: []const u8, capabilities: ?[]const []const u8 = null } = null,
+            /// From servers that follow OpenAI.
+            data: ?[]const struct { id: []const u8 } = null,
+        };
+        const unlisted: Models = .{ .failure = "This server does not list its models. Type the name of one." };
+        if (status == .not_found) return unlisted;
+        if (status != .ok) return .{ .failure = c.read(status).failure };
+        const parsed = std.json.parseFromSlice(Reply, c.gpa, c.reply[0..c.reply_len], .{ .ignore_unknown_fields = true }) catch return unlisted;
+        defer parsed.deinit();
+        var count: usize = 0;
+        for (parsed.value.models orelse &.{}) |model| {
+            // Older versions of Ollama leave the capabilities out.
+            const can_decide = if (model.capabilities) |capabilities| for (capabilities) |capability| {
+                if (std.mem.eql(u8, capability, "decision")) break true;
+            } else false else true;
+            if (can_decide) c.addName(&count, model.name);
+        }
+        for (parsed.value.data orelse &.{}) |model| c.addName(&count, model.id);
+        if (count == 0) return .{ .failure = "This server has no decision models. For a local Ollama, run: ollama pull d1:3b" };
+        return .{ .names = c.name_list[0..count] };
+    }
+
+    /// Leaves out names the settings cannot hold.
+    fn addName(c: *Client, count: *usize, name: []const u8) void {
+        if (count.* == max_models or name.len == 0 or name.len > c.names[0].len) return;
+        for (name) |char| if (std.ascii.isControl(char)) return;
+        const slot = &c.names[count.*];
+        slot.* = @splat(0);
+        @memcpy(slot[0..name.len], name);
+        c.name_list[count.*] = slot;
+        count.* += 1;
+    }
+
     fn keep(c: *Client, s: []const u8) []const u8 {
         const len = @min(s.len, c.text.len);
         @memcpy(c.text[0..len], s[0..len]);
@@ -116,20 +191,21 @@ pub const Client = struct {
             error.InvalidFormat, error.UnexpectedCharacter, error.InvalidPort, error.UnsupportedUriScheme, error.UriMissingHost, error.InvalidHostName, error.NoSpaceLeft => "The URL is not valid. It should look like http://localhost:11434.",
             error.ConnectionRefused => "No server is running at this URL.",
             error.UnknownHostName => "This URL's server name does not exist, or you are offline.",
+            error.Timeout => std.fmt.comptimePrint("The server did not answer within {d} seconds.", .{timeout_seconds}),
             error.ReadFailed, error.HttpConnectionClosing => "The server broke off its answer.",
             else => std.fmt.bufPrint(&c.text, "Could not reach the server ({s}).", .{@errorName(err)}) catch "Could not reach the server.",
         };
     }
 };
 
-fn writeEndpoint(buf: []u8, url: []const u8) ![]const u8 {
+fn writeEndpoint(buf: []u8, url: []const u8, api_path: []const u8) ![]const u8 {
     const query = std.mem.indexOfScalar(u8, url, '?') orelse url.len;
     var base = std.mem.trimEnd(u8, url[0..query], "/");
     for ([_][]const u8{ path, "/v1" }) |end| if (std.mem.cutSuffix(u8, base, end)) |rest| {
         base = rest;
         break;
     };
-    return std.fmt.bufPrint(buf, "{s}" ++ path ++ "{s}", .{ base, url[query..] });
+    return std.fmt.bufPrint(buf, "{s}{s}{s}", .{ base, api_path, url[query..] });
 }
 
 const expectEqualStrings = std.testing.expectEqualStrings;
@@ -137,10 +213,10 @@ const expectEqualStrings = std.testing.expectEqualStrings;
 test "the API path is added only when it is missing" {
     var buf: [64]u8 = undefined;
     for ([_][]const u8{ "http://a:1", "http://a:1/", "http://a:1/v1", "http://a:1/v1/systemone" }) |url| {
-        try expectEqualStrings("http://a:1/v1/systemone", try writeEndpoint(&buf, url));
+        try expectEqualStrings("http://a:1/v1/systemone", try writeEndpoint(&buf, url, path));
     }
-    try expectEqualStrings("http://a:1/v1/v1/systemone", try writeEndpoint(&buf, "http://a:1/v1/v1/systemone"));
-    try expectEqualStrings("http://a:1/v1/systemone?b=/c", try writeEndpoint(&buf, "http://a:1/v1?b=/c"));
+    try expectEqualStrings("http://a:1/v1/v1/systemone", try writeEndpoint(&buf, "http://a:1/v1/v1/systemone", path));
+    try expectEqualStrings("http://a:1/v1/systemone?b=/c", try writeEndpoint(&buf, "http://a:1/v1?b=/c", path));
 }
 
 test "answers and server errors are read from the reply" {
@@ -177,6 +253,34 @@ test "answers and server errors are read from the reply" {
             inline else => |text, tag| try expectEqualStrings(text, @field(answer, @tagName(tag))),
         }
     }
+}
+
+test "only models that can make decisions are listed, when the server says which" {
+    const c = try std.testing.allocator.create(Client);
+    defer std.testing.allocator.destroy(c);
+    c.* = .{ .io = std.testing.io, .gpa = std.testing.allocator };
+    const long: [65]u8 = @splat('x');
+    const cases = [_]struct { std.http.Status, []const u8, []const []const u8 }{
+        .{ .ok, "{\"models\":[{\"name\":\"chat\",\"capabilities\":[\"completion\"]},{\"name\":\"d1:3b\",\"size\":1,\"capabilities\":[\"vision\",\"decision\"]},{\"name\":\"old\"}]}", &.{ "d1:3b", "old" } },
+        .{ .ok, "{\"object\":\"list\",\"data\":[{\"id\":\"a\"},{\"id\":\"" ++ long ++ "\"},{\"id\":\"b\\n\"},{\"id\":\"c\"}]}", &.{ "a", "c" } },
+        .{ .ok, "{\"data\":null}", &.{} },
+        .{ .ok, "<html>", &.{} },
+        .{ .not_found, "{}", &.{} },
+        .{ .unauthorized, "{\"error\":\"bad token\"}", &.{} },
+    };
+    for (cases) |case| {
+        const status, const body, const expected = case;
+        @memcpy(c.reply[0..body.len], body);
+        c.reply_len = body.len;
+        switch (c.readModels(status)) {
+            .names => |names| {
+                try std.testing.expectEqual(expected.len, names.len);
+                for (expected, names) |want, got| try expectEqualStrings(want, std.mem.span(got));
+            },
+            .failure => try std.testing.expectEqual(0, expected.len),
+        }
+    }
+    try expectEqualStrings("bad token", c.readModels(.unauthorized).failure);
 }
 
 test "requests carry the token, and a server that breaks off, stays silent or is gone does no harm" {
