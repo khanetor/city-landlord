@@ -3,6 +3,13 @@
 A property trading board game for 2 to 6 people or computer players on one machine, with 14 city boards. Written in Zig 0.17 with
 [raylib-zig](https://github.com/raylib-zig/raylib-zig).
 
+![A game on the Tokyo board between four computer players](docs/game.webp)
+
+<p>
+  <img src="docs/start.webp" width="49%" alt="The start screen, with the cities, the players and their pieces">
+  <img src="docs/auction.webp" width="49%" alt="An auction on the Hanoi board, where a person bids against three computer players">
+</p>
+
 ## Download
 
 Get the file for your computer from the [latest release](https://github.com/khanetor/city-landlord/releases/latest), unpack
