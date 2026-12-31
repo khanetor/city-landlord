@@ -29,7 +29,7 @@ Chinese zodiac. Everyone takes turns on the same computer.
 Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
 The activity panel shows only the current turn, with gains, losses and the net cash change. Pass Start or land on a square
 that costs you money and you'll hear a short cue. If several cues pile up, the newest take priority.
-Use Audio to mute the soundtrack and cues, or Quit on the start screen to close the game.
+Use Audio to mute the soundtrack and cues, Fullscreen to fill the screen, or Quit on the start screen to close the game.
 
 ### Computer players
 
@@ -57,6 +57,7 @@ game, the game waits and lets you try again or change the settings.
 - `src/themes.zig`: cities and country styles
 - `src/main.zig`: the start screen and the side panel
 - `src/board_view.zig`: the board
+- `src/window.zig`: scaling to the window size, and fullscreen
 - `src/cityscape.zig`, `src/music.zig`: isometric street illustrations and original music generated in-game
 - `src/art.zig`, `src/ui.zig`: icons, patterns, text and buttons
 - `src/assets/icons.png`, `src/assets/patterns.png`: picture sheets; `src/icons.zig` and `src/themes.zig` list what is in

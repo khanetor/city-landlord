@@ -6,6 +6,7 @@ const art = @import("art.zig");
 const board_view = @import("board_view.zig");
 const cityscape = @import("cityscape.zig");
 const Music = @import("music.zig").Music;
+const window = @import("window.zig");
 const systemone = @import("systemone.zig");
 const Settings = @import("settings.zig").Settings;
 
@@ -18,10 +19,8 @@ const button = ui.button;
 const styledButton = ui.styledButton;
 const ink = ui.ink;
 
-const width = 1280;
-const height = 800;
 const panel_x = board_view.margin * 2 + board_view.size + 10;
-const panel_w = width - panel_x - 20;
+const panel_w = window.width - panel_x - 20;
 
 const city_rows = [_]struct { continent: rules.Continent, label: []const u8 }{
     .{ .continent = .asia, .label = "Asia" },
@@ -46,6 +45,7 @@ const App = struct {
     selected: ?u8 = null,
     trade: ?rules.Trade = null,
     confirm_quit: bool = false,
+    toggle_fullscreen: bool = false,
     /// Where each token is drawn while it walks to its real square.
     shown: [max_players]u8 = @splat(0),
     move_index: usize = 0,
@@ -138,8 +138,8 @@ const App = struct {
 };
 
 pub fn main(init: std.process.Init) !void {
-    rl.setConfigFlags(.{ .window_highdpi = true, .msaa_4x_hint = true, .vsync_hint = true });
-    rl.initWindow(width, height, "City Landlord");
+    rl.setConfigFlags(.{ .window_highdpi = true, .msaa_4x_hint = true, .vsync_hint = true, .window_resizable = true });
+    rl.initWindow(window.width, window.height, "City Landlord");
     defer rl.closeWindow();
     rl.setExitKey(.null);
     rl.setTargetFPS(60);
@@ -157,10 +157,16 @@ pub fn main(init: std.process.Init) !void {
     app.client = .{ .io = init.io, .gpa = init.gpa };
     defer app.client.cancel();
     while (!rl.windowShouldClose()) {
+        // Between frames, because it changes the size of what is being drawn on.
+        if (app.toggle_fullscreen) window.toggleFullscreen();
+        app.toggle_fullscreen = false;
+        window.trackPointer();
         try art.useTheme(&themes[app.theme]);
         app.music.update(&themes[app.theme]);
         rl.beginDrawing();
         defer rl.endDrawing();
+        rl.beginMode2D(window.camera());
+        defer rl.endMode2D();
         if (app.show_settings) {
             if (drawSettings(&app)) saveSettings(&app, init);
             if (!app.show_settings) app.client.cancel();
@@ -176,7 +182,7 @@ pub fn main(init: std.process.Init) !void {
 
 fn backdrop(theme: *const rules.Theme) void {
     rl.clearBackground(rl.getColor(theme.style.field));
-    art.wallpaper(.init(0, 0, width, height), 48, rl.fade(rl.getColor(theme.style.ornament), 0.35));
+    art.wallpaper(window.area(), 48, rl.fade(rl.getColor(theme.style.ornament), 0.35));
 }
 
 fn card(theme: *const rules.Theme) void {
@@ -362,8 +368,9 @@ fn setup(app: *App, seed: u64) bool {
     if (bots and app.settings.tokenExposed()) ui.textFit(exposed_token, 200, 628, 880, 18, .red);
 
     musicButton(&app.music, 200, 690, 200);
+    fullscreenButton(app, 427, 690, 200);
     const label = if (app.checking) "Checking the AI..." else "Start game";
-    if (styledButton(.primary, !app.checking and !missing, 540, 690, 200, "{s}", .{label})) {
+    if (styledButton(.primary, !app.checking and !missing, 653, 690, 200, "{s}", .{label})) {
         app.failure = null;
         app.checking = bots;
         if (!bots) app.start(seed);
@@ -386,6 +393,10 @@ fn musicButton(music: *Music, x: f32, y: f32, w: f32) void {
     const limited = music.cues[0] == null or music.cues[1] == null or (music.theme != null and music.sound == null);
     const label = if (!music.ready) "Audio unavailable" else if (music.muted) "Audio: off" else if (limited) "Audio: limited" else "Audio: on";
     if (button(music.ready, x, y, w, "{s}", .{label})) music.toggle();
+}
+
+fn fullscreenButton(app: *App, x: f32, y: f32, w: f32) void {
+    if (button(true, x, y, w, "Fullscreen: {s}", .{if (window.isFullscreen()) "on" else "off"})) app.toggle_fullscreen = true;
 }
 
 fn drawSeat(app: *App, i: usize, x: f32, y: f32) void {
@@ -478,15 +489,17 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     const x = panel_x;
     const half = (panel_w - 10) / 2;
 
-    musicButton(&app.music, x + half + 10, 744, half);
-    if (styledButton(if (app.confirm_quit) .danger else .neutral, true, x, 744, half, "{s}", .{if (app.confirm_quit) "Really quit this game?" else "Quit to menu"})) {
+    const third = (panel_w - 20) / 3;
+    musicButton(&app.music, x + third + 10, 744, third);
+    fullscreenButton(app, x + 2 * (third + 10), 744, third);
+    if (styledButton(if (app.confirm_quit) .danger else .neutral, true, x, 744, third, "{s}", .{if (app.confirm_quit) "Really quit?" else "Quit to menu"})) {
         if (app.confirm_quit) {
             app.stopAsking();
             app.game = null;
             return;
         }
         app.confirm_quit = true;
-    } else if (!rl.checkCollisionPointRec(rl.getMousePosition(), .init(x, 744, half, 36))) app.confirm_quit = false;
+    } else if (!rl.checkCollisionPointRec(rl.getMousePosition(), .init(x, 744, third, 36))) app.confirm_quit = false;
 
     if (g.phase == .over) {
         ui.textFit("The winner is", x, actions_y, panel_w, 24, ink);
@@ -664,6 +677,7 @@ test {
     _ = systemone;
     _ = @import("settings.zig");
     _ = cityscape;
+    _ = window;
     _ = @import("music.zig");
 }
 
