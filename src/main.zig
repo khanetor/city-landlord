@@ -29,6 +29,14 @@ const city_rows = [_]struct { continent: rules.Continent, label: []const u8 }{
 };
 const city_columns = 7;
 
+/// Seconds the dice tumble, and then lie still before the piece moves.
+const tumble_time = 1.3;
+const rest_time = 0.5;
+/// Seconds a piece takes for each square.
+const step_time = 0.25;
+/// Seconds between the moves of a computer player.
+const bot_pause = 1;
+
 const default_names = [max_players][]const u8{ "Player 1", "Player 2", "Player 3", "Player 4", "Player 5", "Player 6" };
 
 const App = struct {
@@ -50,6 +58,10 @@ const App = struct {
     shown: [max_players]u8 = @splat(0),
     move_index: usize = 0,
     move_revision: usize = 0,
+    /// Seconds until the piece starts to move.
+    roll_left: f32 = 0,
+    /// Everyone's cash before the roll, shown until the piece arrives.
+    before_roll: [max_players]rules.Player = undefined,
     timer: f32 = 0,
     music: Music = .{},
     settings: Settings = .{},
@@ -83,11 +95,32 @@ const App = struct {
         app.shown = @splat(0);
         app.move_index = 0;
         app.move_revision = 0;
+        app.roll_left = 0;
         app.editing = null;
         app.selected = null;
         app.trade = null;
         app.confirm_quit = false;
         app.refused = null;
+    }
+
+    fn roll(app: *App, g: *Game) void {
+        app.before_roll = g.players;
+        app.roll_left = tumble_time + rest_time;
+        g.roll();
+    }
+
+    /// The game without what the dice and the walking piece have yet to show.
+    fn revealed(app: *const App, g: *const Game) Game {
+        var seen = g.*;
+        seen.players = app.before_roll;
+        var hidden: usize = 0;
+        for (g.activitySince(app.move_revision)) |line| {
+            if (app.roll_left > 0 or line.move_count > app.move_index) hidden += 1 else seen.me().cash += line.cash_change;
+        }
+        const shown = g.log.len - hidden;
+        @memset(seen.log[0..hidden], .{});
+        @memcpy(seen.log[hidden..], g.log[0..shown]);
+        return seen;
     }
 
     fn hasBots(app: *const App) bool {
@@ -414,14 +447,20 @@ fn drawSeat(app: *App, i: usize, x: f32, y: f32) void {
 
 fn play(app: *App, g: *Game) void {
     app.timer += rl.getFrameTime();
-    const walking = walkTokens(app, g);
+    if (app.roll_left > 0) {
+        app.roll_left -= rl.getFrameTime();
+        app.timer = 0;
+        if (app.roll_left <= 0) playCues(app, g);
+    }
+    const walking = app.roll_left > 0 or walkTokens(app, g);
+    const seen = if (walking) app.revealed(g) else g.*;
     backdrop(g.theme);
 
     var picked: [40]bool = @splat(false);
     if (app.trade) |t| picked = t.lots else if (app.selected) |sq| picked[sq] = true;
     var pieces: [max_players]art.Icon = undefined;
     for (&pieces, 0..) |*piece, i| piece.* = app.piece(i);
-    const hovered = board_view.draw(g, .{ .pieces = pieces, .shown = &app.shown, .picked = picked });
+    const hovered = board_view.draw(&seen, .{ .pieces = pieces, .shown = &app.shown, .picked = picked, .tumble = @max(0, app.roll_left - rest_time) });
     if (hovered) |sq| if (rl.isMouseButtonPressed(.left)) {
         if (app.trade) |*t| {
             if (g.offer == null and g.tradable(sq, t.to)) t.lots[sq] = !t.lots[sq];
@@ -429,8 +468,9 @@ fn play(app: *App, g: *Game) void {
     };
 
     rl.drawRectangleRounded(.init(panel_x - 10, board_view.margin, panel_w + 20, board_view.size), 0.03, 8, rl.getColor(g.theme.board));
-    drawPlayers(app, g);
+    drawPlayers(app, &seen);
     if (!walking) {
+        if (g.move_count > 0 and g.phase == .buy and !g.me().bot) app.selected = g.me().pos;
         g.move_count = 0;
         app.move_index = 0;
     }
@@ -438,7 +478,7 @@ fn play(app: *App, g: *Game) void {
     drawActions(app, g, walking);
     if (app.game != null and revision != g.log_revision) {
         app.move_revision = revision;
-        playCues(app, g);
+        if (app.roll_left <= 0) playCues(app, g);
     }
 }
 
@@ -450,7 +490,7 @@ fn playCues(app: *App, g: *const Game) void {
 
 fn walkTokens(app: *App, g: *const Game) bool {
     if (app.move_index == g.move_count) return false;
-    if (app.timer < 0.07) return true;
+    if (app.timer < step_time) return true;
     app.timer = 0;
     const move = g.moves[app.move_index];
     const shown = &app.shown[g.current];
@@ -467,9 +507,11 @@ fn walkTokens(app: *App, g: *const Game) bool {
 }
 
 fn drawPlayers(app: *const App, g: *const Game) void {
+    const auction = g.phase == .auction;
+    const active = if (auction) g.auction.bidder else g.current;
     for (g.players[0..g.count], 0..) |p, i| {
         const y: f32 = @floatFromInt(board_view.margin + 12 + i * 40);
-        if (i == g.current) rl.drawRectangleRounded(.init(panel_x, y - 2, panel_w, 38), 0.3, 6, rl.fade(rl.getColor(g.theme.accent), 0.25));
+        if (i == active) rl.drawRectangleRounded(.init(panel_x, y - 2, panel_w, 38), 0.3, 6, rl.fade(rl.getColor(g.theme.accent), 0.25));
         art.token(i, app.piece(i), .init(panel_x + 22, y + 17), 16);
         ui.textFit(p.name, panel_x + 46, y + 7, 160, 20, ink);
         if (p.bot) art.icon(.robot, .init(panel_x + 224, y + 17), 24);
@@ -477,7 +519,8 @@ fn drawPlayers(app: *const App, g: *const Game) void {
             text("Bankrupt", .{}, panel_x + 250, y + 7, 20, ink);
         } else {
             text("{s}{d}", .{ g.theme.currency, p.cash }, panel_x + 250, y + 7, 20, if (p.cash < 0) .red else ink);
-            if (p.jail_turn > 0) text("In jail", .{}, panel_x + 370, y + 8, 17, ink);
+            const note = if (auction and g.auction.leader == @as(u8, @intCast(i))) "Leads" else if (auction and g.auction.passed[i]) "Passed" else if (p.jail_turn > 0 and !auction) "In jail" else "";
+            text("{s}", .{note}, panel_x + 370, y + 8, 17, ink);
         }
     }
 }
@@ -509,7 +552,8 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     }
     const bot = g.players[rules.bot.decider(g)].bot;
     if (bot and app.failure != null) return drawFailure(app);
-    if (bot and !walking and app.timer > 0.7) return playBot(app, g);
+    if (g.phase == .auction and !walking) return drawAuction(app, g, bot);
+    if (bot and !walking and app.timer > bot_pause) return playBot(app, g);
     if (g.offer) |t| if (!bot) {
         const sq: u8 = @intCast(std.mem.indexOfScalar(bool, &t.lots, true).?);
         text("{s}, a trade offer for you", .{g.players[t.to].name}, x, actions_y, 24, ink);
@@ -531,22 +575,19 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
             if (button(g.canGoBankrupt(), x, y + 30, half, "Declare bankruptcy", .{})) return g.goBankrupt();
         } else switch (g.phase) {
             .roll => {
-                if (styledButton(.primary, true, x, y, half, "Roll dice (Space)", .{}) or space) {
-                    g.roll();
-                    if (g.phase == .buy) app.selected = g.me().pos;
-                    return;
-                }
+                const spot = board_view.roll_button;
+                if (styledButton(.primary, true, spot.x, spot.y, board_view.roll_button_width, "Roll dice (Space)", .{}) or space) return app.roll(g);
                 if (g.me().jail_turn > 0) {
-                    if (button(g.canPayFine(), x + half + 10, y, half, "Pay {s}{d} fine", .{ cur, rules.jail_fine })) g.payFine();
-                    if (button(g.canUseJailCard(), x + half + 10, y + 42, half, "Use jail card", .{})) g.useJailCard();
+                    if (button(g.canPayFine(), x, y, half, "Pay {s}{d} fine", .{ cur, rules.jail_fine })) g.payFine();
+                    if (button(g.canUseJailCard(), x + half + 10, y, half, "Use jail card", .{})) g.useJailCard();
                 }
             },
             .buy => {
                 if (styledButton(.primary, g.canBuy(), x, y, half, "Buy for {s}{d}", .{ cur, squares[g.me().pos].price })) return g.buy();
-                if (button(true, x + half + 10, y, half, "Do not buy", .{})) return g.decline();
+                if (button(true, x + half + 10, y, half, "Put up for auction", .{})) return g.decline();
             },
             .done => if (styledButton(.primary, true, x, y, half, "End turn (Space)", .{}) or space) return g.endTurn(),
-            .over => unreachable,
+            .auction, .over => unreachable,
         }
         if (button(true, x, y + 84, half, "Trade...", .{})) {
             var to = (g.current + 1) % g.count;
@@ -559,6 +600,34 @@ fn drawActions(app: *App, g: *Game, walking: bool) void {
     if (app.selected) |sq| drawDeed(g, sq, can_act) else text("Click a property to see its details.", .{}, x, 450, 18, ink);
 }
 
+fn drawAuction(app: *App, g: *Game, bot: bool) void {
+    const cur = g.theme.currency;
+    const x = panel_x;
+    const sq = g.me().pos;
+    const a = g.auction;
+    app.selected = sq;
+    drawDeed(g, sq, false);
+    if (a.leader) |leader| {
+        text("The highest bid is {s}{d}, by {s}.", .{ cur, a.bid, g.players[leader].name }, x, actions_y + 34, 18, ink);
+    } else text("Nobody has bid yet. The list price is {s}{d}.", .{ cur, squares[sq].price }, x, actions_y + 34, 18, ink);
+    if (bot and app.timer > bot_pause) return playBot(app, g);
+    text("{s}, your bid?", .{g.players[a.bidder].name}, x, actions_y, 26, ink);
+    if (bot) return;
+    const third = (panel_w - 20) / 3;
+    for ([_]i32{ rules.min_raise, 50, 100 }, 0..) |raise, i| {
+        const amount = a.bid + raise;
+        const bx: f32 = x + @as(f32, @floatFromInt(i)) * (third + 10);
+        if (button(g.canBid(amount), bx, actions_y + 82, third, "Bid {s}{d}", .{ cur, amount })) {
+            app.timer = 0;
+            return g.bid(amount);
+        }
+    }
+    if (button(true, x, actions_y + 126, third, "Pass", .{})) {
+        app.timer = 0;
+        g.pass();
+    }
+}
+
 /// Plays the computer player's next move, once the model has picked one.
 fn playBot(app: *App, g: *Game) void {
     const action = app.decide(g) orelse {
@@ -569,7 +638,7 @@ fn playBot(app: *App, g: *Game) void {
     app.timer = 0;
     if (action == .refuse) app.refused = g.offer;
     if (action == .accept) app.trade = null;
-    rules.bot.apply(g, action);
+    if (action == .roll) app.roll(g) else rules.bot.apply(g, action);
 }
 
 fn drawFailure(app: *App) void {
@@ -711,6 +780,26 @@ test "looking for models never sends a token to another server" {
         findModels(&app);
         try std.testing.expectEqualStrings(token, s.getToken());
     }
+}
+
+test "cash and activity wait for the dice and the piece" {
+    var app: App = .{};
+    app.start(0);
+    const g = &app.game.?;
+    g.me().pos = 39;
+    app.move_revision = g.log_revision;
+    app.roll(g);
+    const latest = g.log[g.log.len - 1].len;
+    try std.testing.expect(g.me().cash >= 1500 + rules.salary - 200);
+    var seen = app.revealed(g);
+    try std.testing.expectEqual(1500, seen.me().cash);
+    try std.testing.expectEqual(0, seen.log[seen.log.len - 1].len);
+    app.roll_left = 0;
+    app.move_index = 1;
+    seen = app.revealed(g);
+    try std.testing.expectEqual(1500 + rules.salary, seen.me().cash);
+    app.move_index = g.move_count;
+    try std.testing.expectEqual(latest, app.revealed(g).log[g.log.len - 1].len);
 }
 
 test "token walks to the landed square before following a backward card" {

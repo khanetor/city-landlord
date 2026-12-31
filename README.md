@@ -26,7 +26,9 @@ Pick a city from the Asia, Europe, or North America row, then choose the number 
 click the piece to change it, and choose Human or Computer. The pieces depend on the city, for example the animals of the
 Chinese zodiac. Everyone takes turns on the same computer.
 
-Play with the mouse. Space rolls the dice and ends the turn. Click a property on the board to build, sell or mortgage it.
+Play with the mouse. Roll with the button under the dice. Space also rolls the dice, and ends the turn. Click a property on the
+board to build, sell or mortgage it. When a player does not buy the property they land on, it is auctioned: everyone bids in
+turn, whoever passes is out, and the last one left pays their bid.
 The activity panel shows only the current turn, with gains, losses and the net cash change. Pass Start or land on a square
 that costs you money and you'll hear a short cue. If several cues pile up, the newest take priority.
 Use Audio to mute the soundtrack and cues, Fullscreen to fill the screen, or Quit on the start screen to close the game.
@@ -66,7 +68,7 @@ game, the game waits and lets you try again or change the settings.
 To add a city, add an entry to `src/themes.zig` and update the expected city count there. The setup screen has room for
 seven cities per continent row. Street illustrations are stylized, not exact depictions of the locations.
 
-A property nobody buys is not auctioned, and houses are unlimited.
+Houses are unlimited, and the properties of a player who goes bankrupt to the bank are not auctioned.
 
 City Landlord is an independent game in the tradition of The Landlord's Game (1904). It is not affiliated with or endorsed
 by Hasbro.

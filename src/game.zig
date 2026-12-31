@@ -33,7 +33,20 @@ pub const Lot = struct {
     mortgaged: bool = false,
 };
 
-pub const Phase = enum { roll, buy, done, over };
+pub const Phase = enum { roll, buy, auction, done, over };
+
+pub const min_raise = 10;
+
+/// Players bid in turn. Whoever passes is out, and the last one left pays their bid.
+pub const Auction = struct {
+    bidder: u8,
+    /// The highest bid so far, made by `leader`.
+    bid: i32 = 0,
+    leader: ?u8 = null,
+    passed: [max_players]bool = @splat(false),
+    /// The most each computer player wants to pay, once it has decided.
+    limits: [max_players]?i32 = @splat(null),
+};
 
 pub const Trade = struct {
     to: u8,
@@ -76,6 +89,8 @@ pub const Game = struct {
     current: u8 = 0,
     turn_opening_cash: i32 = 0,
     phase: Phase = .roll,
+    /// For the property the current player is on. Only used in the auction phase.
+    auction: Auction = .{ .bidder = 0 },
     lots: [40]Lot = @splat(.{}),
     dice: [2]u8 = .{ 1, 1 },
     doubles: u8 = 0,
@@ -338,8 +353,47 @@ pub const Game = struct {
         g.settle();
     }
 
+    /// Puts the property up for auction. The player who declined may bid too, but goes last.
     pub fn decline(g: *Game) void {
         assert(g.phase == .buy);
+        g.phase = .auction;
+        g.auction = .{ .bidder = g.current };
+        g.say("{s} goes to auction", .{g.squareName(g.me().pos)});
+        g.nextBidder();
+    }
+
+    pub fn canBid(g: *const Game, amount: i32) bool {
+        const a = g.auction;
+        return g.phase == .auction and amount >= a.bid + min_raise and amount <= g.players[a.bidder].cash;
+    }
+
+    pub fn bid(g: *Game, amount: i32) void {
+        assert(g.canBid(amount));
+        g.auction.bid = amount;
+        g.auction.leader = g.auction.bidder;
+        g.nextBidder();
+    }
+
+    pub fn pass(g: *Game) void {
+        assert(g.phase == .auction);
+        g.auction.passed[g.auction.bidder] = true;
+        g.nextBidder();
+    }
+
+    /// Moves on to the next player who can still raise the bid, or ends the auction.
+    fn nextBidder(g: *Game) void {
+        const a = &g.auction;
+        for (0..g.count) |_| {
+            a.bidder = (a.bidder + 1) % g.count;
+            if (a.bidder == a.leader) break;
+            if (!a.passed[a.bidder] and g.canBid(a.bid + min_raise)) return;
+        }
+        const sq = g.me().pos;
+        if (a.leader) |winner| {
+            g.players[winner].cash -= a.bid;
+            g.lots[sq].owner = winner;
+            g.sayCash(if (winner == g.current) -a.bid else 0, "{s} buys {s} at auction for {s}{d}", .{ g.players[winner].name, g.squareName(sq), g.theme.currency, a.bid });
+        } else g.say("Nobody bids for {s}", .{g.squareName(sq)});
         g.settle();
     }
 
@@ -590,7 +644,7 @@ test "income tax shows in the log and in the turn's cash change" {
     try expectEqual(-200, g.turnCashChange());
     g.play(1, 4);
     try std.testing.expectEqualStrings("Ann pays Income Tax", g.log[g.log.len - 2].text());
-    g.decline();
+    g.buy();
     g.endTurn();
     try expectEqual(0, g.turnCashChange());
     for (g.log) |entry| {
@@ -624,7 +678,7 @@ test "advance and back cards record the actual direction" {
     try expectEqual(2, g.move_count);
     try expectEqual(Move{ .square = 7, .kind = .forward }, g.moves[0]);
     try expectEqual(Move{ .square = 39, .kind = .forward }, g.moves[1]);
-    g.decline();
+    g.buy();
     g.endTurn();
     g.me().pos = 34;
     g.play(1, 1);
@@ -650,6 +704,37 @@ test "buying, group rent and houses" {
     g.play(1, 2);
     try expectEqual(1480, g.players[1].cash);
     try expectEqual(1410, g.players[0].cash);
+}
+
+test "the last bidder left in an auction pays their bid" {
+    var g = testGame();
+    g.players[2].cash = 45;
+    g.play(1, 2);
+    g.decline();
+    try expectEqual(1, g.auction.bidder);
+    try expect(!g.canBid(5));
+    g.bid(40);
+    // Cy cannot raise that, so Ann is next, although she declined the list price.
+    try expectEqual(0, g.auction.bidder);
+    try expect(!g.canBid(45) and !g.canBid(1501));
+    g.bid(50);
+    g.pass();
+    try expectEqual(.done, g.phase);
+    try expectEqual(0, g.lots[3].owner);
+    try expectEqual(1450, g.players[0].cash);
+    try expectEqual(1500, g.players[1].cash);
+    try expectEqual(-50, g.log[g.log.len - 1].cash_change);
+}
+
+test "a property nobody bids for stays with the bank, and a double still gives another roll" {
+    var g = testGame();
+    g.me().pos = 1;
+    g.play(1, 1);
+    g.decline();
+    for (0..3) |_| g.pass();
+    try expectEqual(null, g.lots[3].owner);
+    try expectEqual(.roll, g.phase);
+    try expectEqual(0, g.current);
 }
 
 test "messages use the players' names" {

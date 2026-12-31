@@ -24,6 +24,8 @@ pub const View = struct {
     /// Where each piece stands while it walks to its real square.
     shown: []const u8,
     picked: [40]bool,
+    /// Seconds until the dice lie still.
+    tumble: f32 = 0,
 };
 
 /// Returns the square under the mouse.
@@ -39,7 +41,7 @@ pub fn draw(g: *const Game, view: View) ?u8 {
         }
         rl.drawRectangleLinesEx(r, 1, ink);
     }
-    drawMiddle(g);
+    drawMiddle(g, view.tumble);
     for (view.picked, 0..) |picked, sq| if (picked) {
         const r = squareRect(@intCast(sq));
         rl.drawRectangleLinesEx(.init(r.x - 4, r.y - 4, r.width + 8, r.height + 8), 5, rl.getColor(g.theme.accent));
@@ -241,7 +243,7 @@ fn drawTokenGroup(g: *const Game, view: View, sq: u8, jailed: bool, area: rl.Rec
     }
 }
 
-fn drawMiddle(g: *const Game) void {
+fn drawMiddle(g: *const Game, tumble: f32) void {
     const style = g.theme.style;
     const ornament = rl.getColor(style.ornament);
     const x = margin + corner;
@@ -261,8 +263,8 @@ fn drawMiddle(g: *const Game) void {
     ui.textCentered(g.theme.name, x + 40, y + 34, w - 80, 54, ornament);
     drawDeck(x + 54, y + 108, .init(196, 170, 232, 255), .gift, "SURPRISE");
     drawDeck(x + w - 54 - 120, y + 108, .init(150, 214, 190, 255), .city_hall, "CITY FUND");
-    for (g.dice, 0..) |value, i| drawDie(value, x + w / 2 - 70 + @as(f32, @floatFromInt(i)) * 75, y + 112);
-    for (style.icons, 0..) |which, i| art.icon(which, .init(x + 105 + @as(f32, @floatFromInt(i)) * 122, y + 240), 92);
+    for (g.dice, 0..) |value, i| drawDie(value, i, tumble);
+    for (style.icons, 0..) |which, i| art.icon(which, .init(x + 105 + @as(f32, @floatFromInt(i)) * 122, y + 262), 64);
 
     const log = g.log[g.log.len - 9 ..];
     rl.drawRectangleRounded(.init(x + 40, y + 298, w - 80, 240), 0.06, 8, rl.getColor(g.theme.board));
@@ -312,7 +314,22 @@ fn drawDeck(x: f32, y: f32, color: rl.Color, which: art.Icon, name: []const u8) 
     ui.textCentered(name, x + 6, y + 57, 108, 14, ink);
 }
 
-fn drawDie(value: u8, x: f32, y: f32) void {
+/// Where the button to roll goes, right under the dice.
+pub const roll_button: rl.Vector2 = .init(margin + size / 2 - roll_button_width / 2, margin + corner + 188);
+pub const roll_button_width = 190;
+
+/// Spins and shows other values while it tumbles, slower and slower until it lies still.
+fn drawDie(result: u8, i: usize, tumble: f32) void {
+    const side: f32 = if (i == 0) -1 else 1;
+    const slowing = tumble * tumble;
+    const turns: usize = @floor(slowing * 7);
+    const value = (result - 1 + turns * (1 + 4 * i)) % 6 + 1;
+    rl.gl.rlPushMatrix();
+    defer rl.gl.rlPopMatrix();
+    rl.gl.rlTranslatef(margin + size / 2 + side * 37.5, margin + corner + 144, 0);
+    rl.gl.rlRotatef(side * slowing * 260, 0, 0, 1);
+    const x = -32.5;
+    const y = -32.5;
     rl.drawRectangleRounded(.init(x, y, 65, 65), 0.25, 8, ink);
     rl.drawRectangleRounded(.init(x + 1, y + 1, 63, 63), 0.25, 8, .white);
     const pips = [6][]const u8{ &.{4}, &.{ 0, 8 }, &.{ 0, 4, 8 }, &.{ 0, 2, 6, 8 }, &.{ 0, 2, 4, 6, 8 }, &.{ 0, 2, 3, 5, 6, 8 } };

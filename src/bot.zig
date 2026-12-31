@@ -22,6 +22,10 @@ pub const Action = union(enum) {
     bankrupt,
     accept,
     refuse,
+    pass,
+    bid: i32,
+    /// Decide on the most to pay in the auction.
+    limit: i32,
     build: u8,
     redeem: u8,
     sell: u8,
@@ -29,9 +33,10 @@ pub const Action = union(enum) {
     offer: Trade,
 };
 
-/// The seat that has to act: whoever was offered a trade, otherwise the current player.
+/// The seat that has to act: whoever was offered a trade or may bid, otherwise the current player.
 pub fn decider(g: *const Game) u8 {
-    return if (g.offer) |t| t.to else g.current;
+    if (g.offer) |t| return t.to;
+    return if (g.phase == .auction) g.auction.bidder else g.current;
 }
 
 /// The legal moves for `decider`. A single move needs no decision. Empty once the game is over.
@@ -61,6 +66,25 @@ pub fn actions(g: *Game, buf: *[max_actions]Action) []const Action {
             if (g.canBuy()) list.appendAssumeCapacity(.buy);
             list.appendAssumeCapacity(.decline);
         },
+        .auction => {
+            const a = g.auction;
+            if (a.limits[a.bidder]) |most| {
+                // A few large steps, so an auction between computer players does not take long.
+                const raise = @max(game.min_raise, @divTrunc(most, 50) * 10);
+                const amount = @min(most, a.bid + raise);
+                list.appendAssumeCapacity(if (g.canBid(amount)) .{ .bid = amount } else .pass);
+                return list.items;
+            }
+            list.appendAssumeCapacity(.pass);
+            var last: i32 = 0;
+            // Half the list price or all of it. Given higher options, the models pay too much.
+            for (1..3) |halves| {
+                const amount = @min(g.players[a.bidder].cash, @divExact(squares[g.me().pos].price, 2) * @as(i32, @intCast(halves)));
+                if (amount == last or !g.canBid(amount)) continue;
+                list.appendAssumeCapacity(.{ .limit = amount });
+                last = amount;
+            }
+        },
         .done => {
             // First, because d1:3b tends to choose the last option.
             list.appendAssumeCapacity(.end_turn);
@@ -87,6 +111,9 @@ pub fn apply(g: *Game, action: Action) void {
         .bankrupt => g.goBankrupt(),
         .accept => g.answerOffer(true),
         .refuse => g.answerOffer(false),
+        .pass => g.pass(),
+        .bid => |amount| g.bid(amount),
+        .limit => |amount| g.auction.limits[g.auction.bidder] = amount,
         .build => |sq| g.build(sq),
         .redeem => |sq| g.redeem(sq),
         .sell => |sq| g.sell(sq),
@@ -152,6 +179,7 @@ fn instructions(g: *Game) []const u8 {
     if (g.me().cash < 0) return "You must raise cash. Which move gives up the least rent for the cash it raises?";
     return switch (g.phase) {
         .buy => "You landed on a property nobody owns. Which move gives you the best chance to win the game?",
+        .auction => "A property is up for auction. What is the most you should bid to have the best chance to win the game?",
         .roll => "You are in jail. Which move gives you the best chance to win the game?",
         else => "It is the end of your turn. Which move gives you the best chance to win the game?",
     };
@@ -173,6 +201,27 @@ fn writeState(g: *Game, w: *std.Io.Writer) !void {
         if (i == seat or p.bankrupt) continue;
         try w.print("Player {d} has {d} cash.\n", .{ i + 1, p.cash });
         try writeHoldings(g, @intCast(i), "This player owns", w);
+    }
+    if (g.phase == .auction) {
+        const sq = g.me().pos;
+        try w.print("{s} ({s}, list price {d}) is up for auction.", .{ g.squareName(sq), group_names[squares[sq].group], squares[sq].price });
+        try writeGain(g, sq, seat, w);
+    }
+}
+
+/// What owning a property nobody has yet would do for a player.
+fn writeGain(g: *const Game, sq: u8, seat: u8, w: *std.Io.Writer) !void {
+    const s = squares[sq];
+    var after = g.*;
+    after.lots[sq].owner = seat;
+    try w.print(" It earns {d} rent", .{typicalRent(&after, sq)});
+    if (s.kind == .street) try w.print(", or {d} with a hotel", .{s.rent[game.hotel]});
+    try w.writeAll(".");
+    if (g.phase == .buy) try w.print(" You keep {d} cash.", .{after.players[seat].cash - s.price});
+    try writeGroupEffect(&after, seat, s.group, w);
+    for (0..g.count) |i| {
+        if (i != seat and g.groupCount(@intCast(i), s.group) == groupSize(s.group) - 1)
+            try w.print(" It stops player {d} from owning every {s} property.", .{ i + 1, group_names[s.group] });
     }
 }
 
@@ -232,16 +281,14 @@ fn describe(g: *Game, action: Action, w: *std.Io.Writer) !void {
         .buy => {
             const sq = g.me().pos;
             const s = squares[sq];
-            try w.print("Buy {s} ({s}) for {d}. It earns {d} rent", .{ g.squareName(sq), group_names[s.group], s.price, typicalRent(&after, sq) });
-            if (s.kind == .street) try w.print(", or {d} with a hotel", .{s.rent[game.hotel]});
-            try w.print(". You keep {d} cash.", .{cash});
-            try writeGroupEffect(&after, g.current, s.group, w);
-            for (0..g.count) |i| {
-                if (i != g.current and g.groupCount(@intCast(i), s.group) == groupSize(s.group) - 1)
-                    try w.print(" It stops player {d} from owning every {s} property.", .{ i + 1, group_names[s.group] });
-            }
+            try w.print("Buy {s} ({s}) for {d}.", .{ g.squareName(sq), group_names[s.group], s.price });
+            try writeGain(g, sq, g.current, w);
         },
-        .decline => try w.print("Do not buy {s}. You keep {d} cash and another player can buy it later.", .{ g.squareName(g.me().pos), cash }),
+        // Told that it may bid too, d1:3b never buys.
+        .decline => try w.print("Do not buy {s}. It is auctioned.", .{g.squareName(g.me().pos)}),
+        .pass => try w.writeAll("Do not bid."),
+        .bid => unreachable, // Follows from the limit without asking.
+        .limit => |amount| try w.print("Bid up to {d}. You keep at least {d} cash.", .{ amount, cash - amount }),
         .end_turn => try w.print("Do nothing more this turn. You keep {d} cash.", .{cash}),
         .build => |sq| try w.print("Build on {s} for {d}. Its rent rises from {d} to {d}. You keep {d} cash.", .{
             g.squareName(sq), squares[sq].house_cost, typicalRent(g, sq), typicalRent(&after, sq), cash,
@@ -378,6 +425,23 @@ test "a trade question tells what changes hands, including mortgages and complet
     t.lots[3] = false;
     g.offer = t;
     try expect(std.mem.endsWith(u8, try description(&g, .accept, &buf), " You then own every brown property."));
+}
+
+test "a computer player bids up to its limit and no further" {
+    var buf: [max_actions]Action = undefined;
+    var g: Game = .init(&themes[0], &.{ .{ .name = "Ann" }, .{ .name = "Bot", .bot = true } }, 1);
+    g.me().pos = 39;
+    g.phase = .buy;
+    g.decline();
+    try expect(actions(&g, &buf).len == 3);
+    apply(&g, .{ .limit = 200 });
+    try std.testing.expectEqualSlices(Action, &.{.{ .bid = 40 }}, actions(&g, &buf));
+    apply(&g, .{ .bid = 40 });
+    g.bid(185);
+    try std.testing.expectEqualSlices(Action, &.{.{ .bid = 200 }}, actions(&g, &buf));
+    apply(&g, .{ .bid = 200 });
+    g.bid(210);
+    try std.testing.expectEqualSlices(Action, &.{.pass}, actions(&g, &buf));
 }
 
 test "the last roll in jail is not described as a free stay" {
