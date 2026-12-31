@@ -101,8 +101,8 @@ pub fn textWrapped(s: []const u8, x: f32, top: f32, w: f32, max_size: f32, plate
 }
 
 fn buttonLabel(label: [:0]const u8, face: rl.Rectangle, color: rl.Color) void {
-    var min: rl.Vector2 = .init(std.math.inf(f32), std.math.inf(f32));
-    var max: rl.Vector2 = .init(-std.math.inf(f32), -std.math.inf(f32));
+    var left = std.math.inf(f32);
+    var right = -std.math.inf(f32);
     var pen: f32 = 0;
     var rest = label;
     while (rest.len != 0) {
@@ -112,22 +112,20 @@ fn buttonLabel(label: [:0]const u8, face: rl.Rectangle, color: rl.Color) void {
         const glyph = rl.getGlyphInfo(font, cp);
         const rect = rl.getGlyphAtlasRec(font, cp);
         if (cp != ' ' and cp != '\t') {
-            const left = pen + @as(f32, @floatFromInt(glyph.offsetX));
-            const top: f32 = @floatFromInt(glyph.offsetY);
-            min = .init(@min(min.x, left), @min(min.y, top));
-            max = .init(@max(max.x, left + rect.width), @max(max.y, top + rect.height));
+            const x = pen + @as(f32, @floatFromInt(glyph.offsetX));
+            left = @min(left, x);
+            right = @max(right, x + rect.width);
         }
         pen += if (glyph.advanceX == 0) rect.width else @floatFromInt(glyph.advanceX);
     }
-    if (max.x <= min.x or max.y <= min.y) return;
+    if (right <= left) return;
 
-    const scale = @min(18 / @as(f32, @floatFromInt(font.baseSize)), @min(
-        (face.width - 10) / (max.x - min.x),
-        (face.height - 8) / (max.y - min.y),
-    ));
+    // Centered on the capitals, so letters like "g" and "p" do not push some labels up.
+    const cap_middle = @as(f32, @floatFromInt(rl.getGlyphInfo(font, 'H').offsetY)) + rl.getGlyphAtlasRec(font, 'H').height / 2;
+    const scale = @min(18 / @as(f32, @floatFromInt(font.baseSize)), (face.width - 10) / (right - left));
     rl.drawTextEx(font, label, .init(
-        face.x + face.width / 2 - (min.x + max.x) * scale / 2,
-        face.y + face.height / 2 - (min.y + max.y) * scale / 2,
+        face.x + face.width / 2 - (left + right) * scale / 2,
+        face.y + face.height / 2 - cap_middle * scale,
     ), scale * @as(f32, @floatFromInt(font.baseSize)), 0, color);
 }
 

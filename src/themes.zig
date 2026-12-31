@@ -52,10 +52,8 @@ const styles = struct {
     const china: Style = .{ .pieces = &chinese_zodiac, .pattern = .china, .continent = .asia, .field = 0x9E1B1EFF, .ornament = 0xF2C14EFF, .icons = .{ .dragon, .panda, .tea, .lantern } };
     const japan: Style = .{ .pieces = &japanese_zodiac, .pattern = .japan, .continent = .asia, .field = 0x22385FFF, .ornament = 0xF5F1E6FF, .icons = .{ .torii, .fuji, .blossom, .japanese_castle } };
     const thailand: Style = .{ .pieces = &thai_zodiac, .pattern = .thailand, .continent = .asia, .field = 0x4B2A7BFF, .ornament = 0xF5C542FF, .icons = .{ .elephant, .tuk_tuk, .mango, .palm } };
-    const sweden: Style = .{ .pieces = &western_zodiac, .pattern = .sweden, .continent = .europe, .field = 0x0B5A94FF, .ornament = 0xFFCD00FF, .icons = .{ .horse, .sailboat, .moose, .strawberry } };
     const germany: Style = .{ .pieces = &western_zodiac, .pattern = .germany, .continent = .europe, .field = 0x262626FF, .ornament = 0xF2B90FFF, .icons = .{ .pretzel, .beer, .bear, .castle } };
     const france: Style = .{ .pieces = &western_zodiac, .pattern = .france, .continent = .europe, .field = 0x27408BFF, .ornament = 0xF0D98CFF, .icons = .{ .croissant, .wine, .palette, .baguette } };
-    const switzerland: Style = .{ .pieces = &western_zodiac, .pattern = .switzerland, .continent = .europe, .field = 0xC8281EFF, .ornament = 0xFFFFFFFF, .icons = .{ .mountain, .cheese, .chocolate, .cow } };
     const czechia: Style = .{ .pieces = &western_zodiac, .pattern = .czechia, .continent = .europe, .field = 0x7A2331FF, .ornament = 0xF3E3C3FF, .icons = .{ .castle, .beer, .violin, .masks } };
     const ukraine: Style = .{ .pieces = &western_zodiac, .pattern = .ukraine, .continent = .europe, .field = 0xF7F3E8FF, .ornament = 0xB3202AFF, .icons = .{ .sunflower, .wheat, .egg, .dumpling } };
 };
@@ -73,28 +71,6 @@ pub const Theme = struct {
 };
 
 pub const all = [_]Theme{
-    .{
-        .name = "Ho Chi Minh City",
-        .style = &styles.vietnam,
-        .currency = "₫",
-        .board = 0xFFF3D6FF,
-        .accent = 0xC8102EFF,
-        .streets = .{
-            "Hoc Mon",      "Cu Chi",
-            "Binh Tan",     "Tan Phu",
-            "Go Vap",       "Phu Nhuan",
-            "Binh Thanh",   "Tan Binh",
-            "Cholon",       "Nguyen Trai",
-            "An Dong",      "Bui Vien",
-            "Pham Ngu Lao", "Ben Thanh Market",
-            "Thao Dien",    "Phu My Hung",
-            "Thu Thiem",    "Pasteur Street",
-            "Hai Ba Trung", "Le Loi",
-            "Nguyen Hue",   "Dong Khoi",
-        },
-        .stations = .{ "Saigon Station", "Ben Thanh Metro", "Mien Dong Terminal", "Tan Son Nhat Airport" },
-        .utilities = .{ "Saigon Power", "Saigon Water" },
-    },
     .{
         .name = "Helsinki",
         .style = &styles.finland,
@@ -272,28 +248,6 @@ pub const all = [_]Theme{
         .utilities = .{ "Nanjing Power", "Nanjing Water" },
     },
     .{
-        .name = "Hangzhou",
-        .style = &styles.china,
-        .currency = "¥",
-        .board = 0xEFF7EAFF,
-        .accent = 0x3C8D5AFF,
-        .streets = .{
-            "Linan",            "Fuyang",
-            "Yuhang",           "Xiaoshan",
-            "Linping",          "Gongshu",
-            "Grand Canal",      "Xiaohe Street",
-            "Xixi Wetland",     "Liangzhu",
-            "Longjing Village", "Hefang Street",
-            "Wushan",           "Zhongshan Road",
-            "Lingyin Temple",   "Leifeng Pagoda",
-            "Su Causeway",      "Hubin Road",
-            "Nanshan Road",     "Beishan Street",
-            "Qianjiang",        "West Lake",
-        },
-        .stations = .{ "Hangzhou Station", "Hangzhou East", "Hangzhou West", "Xiaoshan Airport" },
-        .utilities = .{ "Hangzhou Power", "Hangzhou Water" },
-    },
-    .{
         .name = "Tokyo",
         .style = &styles.japan,
         .currency = "¥",
@@ -338,28 +292,6 @@ pub const all = [_]Theme{
         .utilities = .{ "Bangkok Power", "Bangkok Water" },
     },
     .{
-        .name = "Stockholm",
-        .style = &styles.sweden,
-        .currency = "kr ",
-        .board = 0xFFFBE3FF,
-        .accent = 0x006AA7FF,
-        .streets = .{
-            "Rinkeby",      "Tensta",
-            "Farsta",       "Skarholmen",
-            "Kista",        "Arsta",
-            "Hagersten",    "Aspudden",
-            "Hammarby",     "Liljeholmen",
-            "Solna",        "Hornstull",
-            "SoFo",         "Gotgatan",
-            "Fridhemsplan", "Kungsholmen",
-            "Vasastan",     "Gamla Stan",
-            "Djurgarden",   "Sveavagen",
-            "Stureplan",    "Strandvagen",
-        },
-        .stations = .{ "Stockholm Central", "Stockholm South", "Bromma Airport", "Arlanda Airport" },
-        .utilities = .{ "Stockholm Power", "Stockholm Water" },
-    },
-    .{
         .name = "Berlin",
         .style = &styles.germany,
         .currency = "€",
@@ -402,28 +334,6 @@ pub const all = [_]Theme{
         },
         .stations = .{ "Gare du Nord", "Gare de Lyon", "Gare de l'Est", "Gare Saint-Lazare" },
         .utilities = .{ "Paris Power", "Paris Water" },
-    },
-    .{
-        .name = "Zurich",
-        .style = &styles.switzerland,
-        .currency = "CHF ",
-        .board = 0xF5F7FAFF,
-        .accent = 0xD52B1EFF,
-        .streets = .{
-            "Schwamendingen", "Affoltern",
-            "Altstetten",     "Oerlikon",
-            "Albisrieden",    "Wiedikon",
-            "Wipkingen",      "Hoengg",
-            "Langstrasse",    "Helvetiaplatz",
-            "Idaplatz",       "Zurich West",
-            "Hardbruecke",    "Escher-Wyss",
-            "Seefeld",        "Enge",
-            "Bellevue",       "Niederdorf",
-            "Limmatquai",     "Lindenhof",
-            "Paradeplatz",    "Bahnhofstrasse",
-        },
-        .stations = .{ "Zurich Central", "Stadelhofen", "Uetliberg Railway", "Zurich Airport" },
-        .utilities = .{ "Zurich Power", "Zurich Water" },
     },
     .{
         .name = "Praha",
@@ -472,7 +382,7 @@ pub const all = [_]Theme{
 };
 
 test "every theme has 28 distinct English-alphabet names" {
-    try std.testing.expectEqual(18, all.len);
+    try std.testing.expectEqual(14, all.len);
     for (all) |theme| {
         const names = theme.streets ++ theme.stations ++ theme.utilities;
         for (names, 0..) |name, i| {
